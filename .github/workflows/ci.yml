@@ -1,0 +1,32 @@
+name: Compatibility and security regression
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '20 3 * * 1'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21']
+        spring: ['3.5.16', '4.0.11', '4.1.4', '4.2.1']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - name: Build and test
+        run: mvn -B -ntp clean verify -Dspring-boot.version=${{ matrix.spring }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: reports-jdk${{ matrix.java }}-boot${{ matrix.spring }}
+          path: '**/target/surefire-reports/'

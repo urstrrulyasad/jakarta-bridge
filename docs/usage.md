@@ -1,0 +1,54 @@
+# Usage and migration checklist
+
+## Before starting
+1. Upgrade the application to the selected Spring Boot BOM in an isolated branch.
+2. Run Maven's dependency tree (`mvn dependency:tree`) and identify unmaintained libraries, not the JDK.
+3. Prefer an official vendor Jakarta-compatible version. Only transform when you have permission to do so.
+4. Build/install JakartaBridge from source using the instructions in README.
+
+## Example: legacy servlet helper
+A typical old utility has this method:
+
+```java
+public String query(javax.servlet.ServletRequest request) {
+    return request.getParameter("q");
+}
+```
+
+After scanning a JAR containing it, the mapping report includes `javax/servlet/ServletRequest -> jakarta/servlet/ServletRequest`. The bytecode method descriptor and interface invocation owner are rewritten to the Jakarta namespace. A Spring Boot application can then invoke the method using a Jakarta ServletRequest, provided the replacement method exists in its target servlet API. No recompilation of the utility source is needed for this simple case.
+
+The integration fixture in bridge-integration-tests also exercises a legacy `@javax.annotation.PostConstruct` method after transformation. The Spring application context invokes the resulting Jakarta annotation. `javax.sql.DataSource` stays unchanged.
+
+## Parameter reference
+| Interface | Operation | Required arguments | Outputs |
+| --- | --- | --- | --- |
+| Java | migrate | Input, output, list of target JARs | Validated new JAR, report, findings, hash; no output on a failed check |
+| Java | scan | Path to input JAR | Report: input hash, classes, candidate count, mappings, blockers |
+| Java | transform | Input and new output Path | New JAR and Report; exception on blocker |
+| Java | verify | Migrated JAR and list of target JAR paths | Findings with missing or unmigrated types/members |
+| Maven | scan | Project with resolved dependencies | Maven log; optionally fails on blocker/legacy |
+| Maven | transform | jakartaBridge.input, jakartaBridge.output | New JAR, logged hashes |
+| Maven | verify | jakartaBridge.input; project dependencies | Failed Maven goal if missing/ambiguous Jakarta linkage |
+| CLI | scan/transform/verify | Positional arguments | Text report and status code |
+
+## Troubleshooting
+- **Artifact not found:** Check the verified public Maven repository declaration in README or execute `mvn clean install` in its own repository first. The artifact is not hosted on Maven Central.
+- **Output already exists:** choose a new output. The transformer deliberately never replaces existing files.
+- **Signed JAR:** obtain a vendor-supported Jakarta release or approval and source for a legitimate rebuilt/re-signed artifact. Do not strip signature files to bypass this safeguard.
+- **Unmapped resource:** inspect the relevant XML/properties/metadata with a proper source migration workflow. The tool will not globally replace strings or XML schemas.
+- **Unsupported modular/multi-release/nested archive:** use a specialized migration tool or migrate the component from source. Do not modify archive metadata to evade the check.
+- **Missing class/method:** verify using the actual target platform API JARs, not legacy javax artifacts. A removed API needs source-level redesign or a compatible version.
+- **Duplicate class:** remove conflicting dependencies before verifying.
+- **No mapping candidates:** the jar may already be Jakarta-compatible, may use preserved Java SE APIs, or may encode references dynamically. A clean scan is not a proof of compatibility.
+- **NoClassDefFoundError/NoSuchMethodError after migration:** inspect the complete dependency tree; linkage checking intentionally focuses on Jakarta classes/members and cannot prove every linkage path, access rule or runtime behavior.
+
+## Version strategy
+Test the exact Spring Boot version used by your application. The Spring integration dependency is test-only; the core library is deliberately framework-independent. Run:
+```bash
+mvn clean verify -Dspring-boot.version=4.2.1
+mvn clean verify -Dspring-boot.version=3.5.16
+```
+Update the version matrix when new stable releases are available. Do not use automatically selected snapshots in production.
+
+## Production promotion
+Capture original/transformed SHA-256 and source coordinates; retain license and provenance; review the transformed POM and SBOM; perform dependency vulnerability scanning, static analysis, application regression and integration tests; deploy to controlled environments; retain an approved rollback artifact. Transformation does not remediate pre-existing CVEs or authorize redistribution.

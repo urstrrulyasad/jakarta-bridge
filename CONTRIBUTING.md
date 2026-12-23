@@ -1,0 +1,2 @@
+# Contributing
+Contributions under Apache-2.0 are welcome. Fork, branch, add tests and run `mvn clean verify`. For new package rules, cite the corresponding Jakarta specification, show original and migrated bytecode references, add a preservation regression test and explain behavior changes. Keep examples synthetic; never upload customer, employer or licensed vendor artifacts without permission. For security issues, follow SECURITY.md.

@@ -1,0 +1,41 @@
+package io.github.urstrrulyasad.jakartabridge;
+
+import java.util.List;
+import java.util.Set;
+
+/** Java EE namespace allowlist. Never replace all javax packages. */
+public final class NamespaceRules {
+    private NamespaceRules() {}
+    private static final List<String> MOVED = List.of(
+        "activation", "batch", "decorator", "ejb", "el", "enterprise", "faces",
+        "inject", "interceptor", "jms", "json", "mail", "persistence", "resource",
+        "security/auth/message", "security/enterprise", "servlet", "transaction",
+        "validation", "websocket", "ws/rs", "xml/bind", "xml/soap", "xml/ws",
+        "jws", "annotation/security", "annotation/sql");
+    private static final Set<String> ANNOTATIONS = Set.of("PostConstruct", "PreDestroy",
+        "Resource", "Resources", "Generated", "ManagedBean", "Priority");
+
+    public static String internalName(String name) {
+        if (!name.startsWith("javax/") || matches(name, "javax/transaction/xa")) return name;
+        String suffix = name.substring(6);
+        if (MOVED.stream().anyMatch(p -> matches(suffix, p))
+            || ANNOTATIONS.stream().anyMatch(a -> suffix.equals("annotation/" + a)
+                || suffix.startsWith("annotation/" + a + "$"))) return "jakarta/" + suffix;
+        return name;
+    }
+    private static boolean matches(String name, String prefix) {
+        return name.equals(prefix) || name.startsWith(prefix + "/");
+    }
+    public static String binaryName(String name) {
+        return internalName(name.replace('.', '/')).replace('/', '.');
+    }
+    static boolean containsLegacy(String value) {
+        // Tokenize rather than blindly replacing substrings (e.g. javax.sql and javax.crypto).
+        var matcher = java.util.regex.Pattern.compile("javax[./][A-Za-z0-9_$./]+").matcher(value);
+        while (matcher.find()) {
+            String s = matcher.group();
+            if (!internalName(s.replace('.', '/')).equals(s.replace('.', '/'))) return true;
+        }
+        return false;
+    }
+}

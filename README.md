@@ -1,2 +1,167 @@
-# jakarta-bridge
-Free, open-source Java EE to Jakarta namespace migration scanner, transformer and static compatibility checker for Spring Boot modernization.
+# JakartaBridge
+**A free, open-source build-time compatibility toolkit for legacy Java EE dependencies.**
+
+Upgrading Spring Boot should not mean waiting indefinitely for an abandoned utility JAR. JakartaBridge finds migration candidates, produces a separate Jakarta-compatible binary where possible, and checks Jakarta class and member references against the APIs in your target environment.
+
+> **Preview (0.1.0):** Namespace migration is not a universal compatibility fix. A regular dependency cannot alter the Maven compiler's classpath, change the JVM's type identity rules, or restore removed APIs. Always verify the transformed binary and run your application's regression tests. Do not deploy an unreviewed artifact to production.
+
+## What you get
+- **One library dependency** (`bridge-core`): scan, transform, SHA-256 checksums, static Jakarta linkage validation.
+- **Optional Maven plugin**: scan your resolved direct/transitive dependencies, explicitly transform a chosen JAR, verify against the project's dependency classpath.
+- **Optional CLI**: one executable JAR for the same operations without integrating Java code.
+- Conservative handling of annotations, descriptors, signatures, bytecode instructions, method handles, service descriptors and exact reflective class-name strings through ASM.
+- No execution or extraction of input JARs, no writes to the original artifact or automatic changes to your dependency graph.
+
+## Compatibility
+Java 17 is the target bytecode baseline. The project uses ASM 9.11.1 for class-file transformation; it has no Spring runtime dependency. The CI matrix tests Java 17 and 21 with the following Spring Boot patch releases:
+| Spring Boot | Target |
+| --- | --- |
+| 3.5.16 | Jakarta EE 10-era APIs; last OSS patch in the 3.5 line |
+| 4.0.11 | Jakarta EE 11-era APIs |
+| 4.1.4 | Modern Jakarta APIs |
+| 4.2.1 | Current stable release at the time of this preview (December 2026) |
+
+See [test evidence](docs/test-results.md) for **actually executed** tests; a CI target is not a claim of full framework compatibility. API changes beyond namespace renames remain the responsibility of the application team.
+
+## Quick start — use the free public Maven repository
+Requirements: JDK 17+ (full JDK) and Maven 3.9.12+ for building the project. Release 0.1.0 is provided at no cost from this repository's Maven-layout artifact directory. It is **not published to Maven Central**.
+
+Add the repository once in your project or organization's artifact manager:
+```xml
+<repositories>
+    <repository>
+        <id>jakarta-bridge-releases</id>
+        <url>https://raw.githubusercontent.com/urstrrulyasad/jakarta-bridge/main/maven-repository</url>
+        <releases><enabled>true</enabled><checksumPolicy>fail</checksumPolicy></releases>
+        <snapshots><enabled>false</enabled></snapshots>
+    </repository>
+</repositories>
+```
+Use the fixed version shown below. For controlled deployments, mirror approved artifacts in your own repository and verify the [SHA-256 checksums](maven-repository/io/github/urstrrulyasad/jakartabridge/bridge-core/0.1.0/bridge-core-0.1.0.jar.sha256). No authentication is required for this public repository.
+
+### Alternative — build from source
+```bash
+git clone https://github.com/urstrrulyasad/jakarta-bridge.git
+cd jakarta-bridge
+mvn clean install
+```
+The source is public and free under the [Apache 2.0 license](LICENSE). The build installs artifacts in your local Maven repository. No additional repository declaration is required for a local source install.
+
+### Option A — single Maven dependency (Java API)
+After adding the public repository (or installing locally), add just this dependency:
+
+```xml
+<dependency>
+    <groupId>io.github.urstrrulyasad.jakartabridge</groupId>
+    <artifactId>bridge-core</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
+```java
+import io.github.urstrrulyasad.jakartabridge.JakartaBridge;
+import java.nio.file.Path;
+import java.util.List;
+
+var bridge = new JakartaBridge();
+var input = Path.of("legacy-utils.jar");
+var output = Path.of("legacy-utils-jakarta.jar");
+
+// Optional preflight:
+var report = bridge.scan(input);
+System.out.println(report.mappings());
+if (!report.eligible()) {
+    throw new IllegalStateException("Manual review required: " + report.blockers());
+}
+
+// Transform and validate in one call; publish only if validation passes.
+var result = bridge.migrate(input, output,
+    List.of(Path.of("jakarta.servlet-api.jar"),
+            Path.of("jakarta.annotation-api.jar")));
+System.out.println(result.outputSha256());
+```
+Use real paths to the API JARs from your target application's exact dependency set. Do this in build tooling, not during HTTP request processing or application startup. Replace the legacy dependency with the reviewed, transformed artifact as described below.
+
+### Option B — Maven build plugin
+For applications that need to inspect their dependency graph or transform an artifact before packaging, use the optional plugin rather than a runtime library. If using the public repository, add the same repository URL/id under `<pluginRepositories><pluginRepository>...</pluginRepository></pluginRepositories>` for Maven plugin resolution.
+
+```xml
+<build>
+    <plugins>
+        <plugin>
+            <groupId>io.github.urstrrulyasad.jakartabridge</groupId>
+            <artifactId>bridge-maven-plugin</artifactId>
+            <version>0.1.0</version>
+        </plugin>
+    </plugins>
+</build>
+```
+
+```bash
+mvn jakarta-bridge:scan
+mvn jakarta-bridge:scan -DjakartaBridge.failOnLegacy=true
+mvn jakarta-bridge:transform -DjakartaBridge.input=legacy-utils.jar -DjakartaBridge.output=legacy-utils-jakarta.jar
+mvn jakarta-bridge:verify -DjakartaBridge.input=legacy-utils-jakarta.jar
+```
+
+If prefix resolution is unavailable, use the fully-qualified goal:
+```bash
+mvn io.github.urstrrulyasad.jakartabridge:bridge-maven-plugin:0.1.0:scan
+```
+
+Scan reports blocked/legacy dependencies and never alters local Maven cache contents. Strict scan fails the build if a legacy reference, blocker, or incomplete scan is encountered; it can also flag modern signed or modular JARs as unsupported. Transform requires explicit input and a new output path; the parent output directory must already exist. Verify checks Jakarta class/member existence against the resolved dependency JARs. It does not automatically replace any dependency.
+
+### Option C — executable CLI
+Download [the executable CLI JAR](https://github.com/urstrrulyasad/jakarta-bridge/blob/main/maven-repository/io/github/urstrrulyasad/jakartabridge/bridge-cli/0.1.0/bridge-cli-0.1.0-all.jar) or build from source; the commands below use the source build location.
+```bash
+java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar scan legacy-utils.jar
+java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar transform legacy-utils.jar legacy-utils-jakarta.jar
+java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar verify legacy-utils-jakarta.jar jakarta.servlet-api.jar jakarta.annotation-api.jar
+```
+Exit code 0: operation succeeded (not production certification); 1: scan/linkage blocker; 2: usage or processing error.
+
+## Use the transformed JAR in your application
+Do not overwrite the original coordinate in your local Maven cache. This example installs a reviewed synthetic artifact under a new internal coordinate; for real vendor JARs, review redistribution and modification rights first.
+
+```bash
+mvn install:install-file -Dfile=legacy-utils-jakarta.jar \
+  -DgroupId=com.example.migrated -DartifactId=legacy-utils-jakarta \
+  -Dversion=1.0.0-jakarta -Dpackaging=jar -DgeneratePom=true
+```
+Replace the original dependency with:
+```xml
+<dependency>
+    <groupId>com.example.migrated</groupId>
+    <artifactId>legacy-utils-jakarta</artifactId>
+    <version>1.0.0-jakarta</version>
+</dependency>
+```
+The generated POM does not preserve transitive dependency metadata. In an enterprise release, supply a reviewed POM with migrated dependencies and exclude the original JAR from every transitive path. Use Boot's supported Jakarta API versions. Run a clean compile, full test suite, startup smoke test and security review before deployment.
+
+## Migration scope
+- Migrates selected Java EE packages such as servlet, persistence, validation, transaction, CDI, JAX-RS, JAXB, JSON-P, mail and selected lifecycle annotations.
+- Preserves Java SE namespaces including `javax.sql`, `javax.crypto`, `javax.net.ssl`, `javax.naming`, `javax.xml.parsers`, `javax.transaction.xa`, and annotation processing. Third-party JSR-305 annotations are not renamed.
+- Does not restore removed classes or methods, adapt Hibernate 5 to Hibernate 6/7, fix old Spring extension contracts, rewrite arbitrary XML schemas, or migrate source code. Dynamic reflective names, native code, serialized data, custom attributes and changed semantics may need manual work.
+- Signed, modular, multi-release, nested or malformed input archives and ambiguous legacy resource references are blocked for manual review.
+
+## Architecture
+```mermaid
+flowchart LR
+    A[Legacy JAR] --> B[Bounded archive scanner]
+    B --> C[Allowlisted ASM transformation]
+    C --> D[New JAR + SHA-256]
+    B --> E[Blockers and mappings]
+    D --> F[Static Jakarta linkage check]
+    G[Target API JARs] --> F
+    F --> H[Application regression tests]
+```
+
+## Documentation
+- [Migration walkthrough and troubleshooting](docs/usage.md)
+- [Security model and responsible disclosure](SECURITY.md)
+- [Test evidence and limits](docs/test-results.md)
+- [Contributing](CONTRIBUTING.md)
+- [License](LICENSE)
+
+## Prior art and dependencies
+JakartaBridge uses [ASM](https://asm.ow2.io/) (BSD-3-Clause); see [third-party notices](NOTICE). Existing projects such as [Eclipse Transformer](https://github.com/eclipse-transformer/transformer), [OpenRewrite](https://github.com/openrewrite/rewrite-migrate-java) and the [Tomcat migration tool](https://github.com/apache/tomcat-jakartaee-migration) offer broader binary/source migration capabilities. JakartaBridge focuses on explicit, conservative JAR transformation and a static Jakarta linkage preflight. Contributions and compatibility test cases are welcome.
