@@ -47,4 +47,7 @@ done
 Read SECURITY.md before analyzing untrusted archives or promoting a transformed artifact.
 
 ## Single-dependency consumer (executed)
-A separate Maven consumer project using only `bridge-core:0.1.0`, a fresh local artifact cache with no installed JakartaBridge coordinates, and the packaged Maven-layout directory was built successfully. Maven resolved the parent POM, core artifact and all three transitive ASM artifacts. The consumer called the public scan API against the synthetic JAR and confirmed the expected two namespace mappings. This validates Maven-layout packaging independently of the reactor; remote public hosting still requires verification after publication.
+A separate Maven consumer project using only `bridge-core:0.1.0`, a fresh local artifact cache with no installed JakartaBridge coordinates, and the packaged Maven-layout directory was built successfully. Maven resolved the parent POM, core artifact and all three transitive ASM artifacts. The consumer called the public scan API against the synthetic JAR and confirmed the expected two namespace mappings. This validates Maven-layout packaging independently of the reactor; remote public hosting was subsequently verified after publication.
+
+## Public repository smoke test (executed after publication)
+The public GitHub-hosted Maven artifact was downloaded and compared byte-for-byte with the locally tested JAR. SHA-256: `388bcb7c73daa4f68c972616fa233c0b6b4533ee6f33c6b92d8805c27113d41b`. A separate Maven consumer using the public raw repository URL and an artifact cache without installed JakartaBridge coordinates resolved the artifact and parent POM, built successfully, and ran the public scan API.
