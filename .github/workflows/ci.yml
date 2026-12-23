@@ -25,7 +25,7 @@ jobs:
           cache: maven
       - name: Build and test
         run: mvn -B -ntp clean verify -Dspring-boot.version=${{ matrix.spring }}
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: reports-jdk${{ matrix.java }}-boot${{ matrix.spring }}
