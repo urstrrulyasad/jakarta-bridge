@@ -49,3 +49,18 @@ the verifier does not instantiate application code. Run the Maven reactor
 with a supported JDK and the desired Spring Boot BOM version, for example:
 
     mvn -B -ntp clean verify -Dspring-boot.version=4.2.1
+
+## Distinguish an input blocker from failed linkage
+
+When the input scan completes but refuses transformation, both transform
+and migrate return exit 2. With --json the error is transformation_blocked.
+The report includes command, inputSha256, eligible=false and the same
+blockers that scan found. linkagePassed is null because no linkage check
+ran. There is no output digest. The Java exception is
+JakartaBridge.TransformationBlocked (an IOException); use inputSha256()
+and blockers() to inspect the original scan without reopening the input.
+
+For example, a signature marker calls for manual artifact review, not a
+different target classpath. Do not remove signatures to force a conversion.
+Review archive entry names before sharing a report. Generic I/O failures
+continue to return operation_failed without system paths or exception text.

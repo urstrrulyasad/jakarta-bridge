@@ -18,6 +18,21 @@ public final class JakartaBridge {
         public Report { mappings = Collections.unmodifiableSet(new TreeSet<>(mappings)); blockers = List.copyOf(blockers); }
         public boolean eligible() { return blockers.isEmpty(); }
     }
+    /** The input scan completed, but its blockers prevented transformation and linkage checks. */
+    public static final class TransformationBlocked extends IOException {
+        private final String inputSha256;
+        private final List<String> blockers;
+
+        private TransformationBlocked(Report report) {
+            super("Transformation blocked: " + report.blockers());
+            inputSha256 = report.sha256();
+            blockers = List.copyOf(report.blockers());
+        }
+
+        public String inputSha256() { return inputSha256; }
+        public List<String> blockers() { return blockers; }
+    }
+
     /** A completed static check refused migration. No output has been published. */
     public static final class LinkageFailure extends IOException {
         private final List<String> missing;
@@ -62,7 +77,7 @@ public final class JakartaBridge {
     public Report transform(Path input, Path output) throws IOException {
         if (Files.exists(output, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Output already exists: " + output);
         Result result = process(input);
-        if (!result.report.eligible()) throw new IOException("Transformation blocked: " + result.report.blockers);
+        if (!result.report.eligible()) throw new TransformationBlocked(result.report);
         Path absolute = output.toAbsolutePath().normalize(), parent = absolute.getParent();
         if (parent == null || !Files.isDirectory(parent)) throw new IOException("Output parent must exist");
         Path temp = Files.createTempFile(parent, ".jakarta-bridge-", ".tmp");
