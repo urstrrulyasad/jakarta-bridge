@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.*;
 import java.util.*;
+import java.time.LocalDateTime;
 import java.util.jar.*;
 import java.util.zip.*;
 
@@ -58,7 +59,7 @@ public final class JakartaBridge {
         try {
             try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(temp))) {
                 for (Archive.Entry entry : result.entries) {
-                    ZipEntry e = new ZipEntry(entry.name()); e.setTime(315532800000L);
+                    ZipEntry e = new ZipEntry(entry.name()); e.setTimeLocal(LocalDateTime.of(2000, 1, 1, 0, 0));
                     zip.putNextEntry(e); zip.write(entry.data()); zip.closeEntry();
                 }
             }
@@ -112,7 +113,25 @@ public final class JakartaBridge {
                         blockers.add("Migration of API definitions is forbidden: " + name);
                     Set<String> local = new HashSet<>();
                     ClassWriter writer = new ClassWriter(0);
-                    reader.accept(new ClassRemapper(writer, new Remapper(Opcodes.ASM9) {
+                    ClassVisitor output = new ClassVisitor(Opcodes.ASM9, writer) {
+                        private final Set<String> methods = new HashSet<>(), fields = new HashSet<>();
+                        @Override public MethodVisitor visitMethod(int a, String n, String d, String sig, String[] ex) {
+                            if (!methods.add(n + "\0" + d))
+                                blockers.add("Output method collision in " + reader.getClassName() + ": " + n + d);
+                            return super.visitMethod(a, n, d, sig, ex);
+                        }
+                        @Override public FieldVisitor visitField(int a, String n, String d, String sig, Object value) {
+                            if (!fields.add(n + "\0" + d))
+                                blockers.add("Output field collision in " + reader.getClassName() + ": " + n + d);
+                            return super.visitField(a, n, d, sig, value);
+                        }
+                        @Override public void visit(int v, int a, String n, String sig, String base, String[] interfaces) {
+                            if (interfaces != null && new HashSet<>(Arrays.asList(interfaces)).size() != interfaces.length)
+                                blockers.add("Output interface collision in " + n);
+                            super.visit(v, a, n, sig, base, interfaces);
+                        }
+                    };
+                    reader.accept(new ClassRemapper(output, new Remapper(Opcodes.ASM9) {
                         @Override public String map(String internalName) {
                             String mapped = NamespaceRules.internalName(internalName);
                             if (!mapped.equals(internalName)) local.add(internalName + " -> " + mapped);
@@ -121,10 +140,9 @@ public final class JakartaBridge {
                         @Override public String mapPackageName(String n) { return map(n); }
                         @Override public Object mapValue(Object value) {
                             if (value instanceof String s && NamespaceRules.containsLegacy(s)) {
-                                if (s.matches("javax[./][A-Za-z0-9_$./]+")) {
-                                    String internal = s.replace('.', '/'), replacement = map(internal);
-                                    return s.contains(".") ? replacement.replace('/', '.') : replacement;
-                                }
+                                String internal = NamespaceRules.reflectiveType(s);
+                                if (internal != null && !map(internal).equals(internal))
+                                    return s.replaceFirst("javax", "jakarta");
                                 blockers.add("Ambiguous reflective/string reference in " + reader.getClassName());
                             }
                             return super.mapValue(value);
@@ -132,31 +150,23 @@ public final class JakartaBridge {
                     }), 0);
                     if (!local.isEmpty()) { data = writer.toByteArray(); changed++; mappings.addAll(local); }
                 } catch (RuntimeException e) { blockers.add("Invalid/unsupported class: " + name + " (" + e.getClass().getSimpleName() + ")"); }
-            } else if (name.startsWith("META-INF/services/")) {
-                String service = name.substring("META-INF/services/".length());
-                if (!service.matches("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*")) {
+            } else if (name.startsWith(ServiceDescriptor.PREFIX)) {
+                String service = name.substring(ServiceDescriptor.PREFIX.length());
+                if (!NamespaceRules.validBinaryName(service)) {
                     blockers.add("Invalid service descriptor: " + name);
                 } else {
                     String migrated = NamespaceRules.binaryName(service);
                     if (!service.equals(migrated)) mappings.add(service + " -> " + migrated);
-                    name = "META-INF/services/" + migrated;
+                    name = ServiceDescriptor.PREFIX + migrated;
                     try {
-                        String content = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)).toString();
-                        StringBuilder sb = new StringBuilder();
-                        for (String line : content.split("\\R", -1)) {
-                            String[] parts = line.split("#", 2);
-                            String provider = parts[0].trim();
-                            if (!provider.isEmpty() && (provider.length()>1024 || !provider.matches("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*")))
-                                blockers.add("Invalid service provider in " + name);
+                        data = ServiceDescriptor.providers(data, provider -> {
                             String mapped = NamespaceRules.binaryName(provider);
                             if (!mapped.equals(provider)) mappings.add(provider + " -> " + mapped);
-                            sb.append(mapped);
-                            if (parts.length == 2) sb.append(" #").append(parts[1]);
-                            sb.append('\n');
-                        }
-                        if (!service.equals(migrated) || NamespaceRules.containsLegacy(content))
-                            data = sb.toString().getBytes(StandardCharsets.UTF_8);
-                    } catch (java.nio.charset.CharacterCodingException ex) { blockers.add("Invalid UTF-8 service descriptor: " + name); }
+                            return mapped;
+                        }, error -> blockers.add(error + " in " + entry.name()));
+                    } catch (java.nio.charset.CharacterCodingException ex) {
+                        blockers.add("Invalid UTF-8 service descriptor: " + name);
+                    }
                 }
             } else if (hasLegacyResource(data)) {
                 blockers.add("Unmapped resource reference: " + name);

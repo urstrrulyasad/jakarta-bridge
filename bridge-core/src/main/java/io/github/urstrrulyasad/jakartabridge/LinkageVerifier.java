@@ -7,14 +7,21 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
 
-/** Static Jakarta class/member existence checks, not a JVM verifier or behavioral test. */
+/** Static Jakarta type, member and service-provider checks, not a JVM verifier or behavioral test. */
 public final class LinkageVerifier {
     public record Findings(Set<String> missing) {
         public Findings { missing = Collections.unmodifiableSet(new TreeSet<>(missing)); }
         public boolean passed() { return missing.isEmpty(); }
     }
-    record Member(String owner, String name, String desc, boolean method) {}
-    record Header(String parent, String[] interfaces, Set<String> methods, Set<String> fields) {}
+    private record Member(String caller, String owner, String name, String desc, boolean method,
+                          boolean isStatic, boolean iface, boolean write) {}
+    private record Header(int access, String parent, String[] interfaces,
+                          Map<String,Integer> methods, Map<String,Integer> fields) {
+        boolean isInterface() { return (access & Opcodes.ACC_INTERFACE) != 0; }
+    }
+    private record Declaration(String owner, int access) {}
+    private record Provider(String service, String implementation) {}
+    private record Supertype(String caller, String name, boolean iface) {}
 
     public Findings verify(Path migrated, List<Path> classpath) throws IOException {
         if (classpath.size() > 256) throw new IOException("Classpath JAR limit exceeded");
@@ -24,27 +31,63 @@ public final class LinkageVerifier {
         for (String mapping : preflight.mappings()) missing.add("Unmigrated reference: " + mapping);
         if (!missing.isEmpty()) return new Findings(missing);
         Set<Member> members = new HashSet<>();
+        Set<Provider> providers = new HashSet<>();
+        Set<Supertype> supertypes = new HashSet<>();
         var entries = Archive.read(migrated);
+        if (!preflight.sha256().equals(JakartaBridge.sha256(migrated)))
+            throw new IOException("Input changed during linkage scan");
         for (var entry : entries) {
+            if (entry.name().startsWith(ServiceDescriptor.PREFIX)) {
+                String service = entry.name().substring(ServiceDescriptor.PREFIX.length()).replace('.', '/');
+                if (service.startsWith("jakarta/")) types.add(service);
+                ServiceDescriptor.providers(entry.data(), provider -> {
+                    if (service.startsWith("jakarta/") || provider.startsWith("jakarta."))
+                        providers.add(new Provider(service, provider.replace('.', '/')));
+                    return provider;
+                }, error -> missing.add(error + " in " + entry.name()));
+                if (providers.size() > Archive.MAX_ENTRIES) throw new IOException("Service provider limit exceeded");
+                continue;
+            }
             if (!entry.name().endsWith(".class")) continue;
             try {
-                ClassVisitor visitor = new ClassVisitor(Opcodes.ASM9) {
+                ClassReader reader = new ClassReader(entry.data());
+                String caller = reader.getClassName();
+                // A non-null delegate ensures ASM visits nested annotations and record components.
+                ClassVisitor visitor = new ClassVisitor(Opcodes.ASM9, new ClassWriter(0)) {
+                    @Override public void visit(int v, int a, String n, String sig, String parent, String[] interfaces) {
+                        if (parent != null && parent.startsWith("jakarta/"))
+                            supertypes.add(new Supertype(caller, parent, false));
+                        if (interfaces != null) for (String iface : interfaces)
+                            if (iface.startsWith("jakarta/")) supertypes.add(new Supertype(caller, iface, true));
+                        super.visit(v, a, n, sig, parent, interfaces);
+                    }
                     @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
-                        return new MethodVisitor(Opcodes.ASM9) {
+                        return new MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, desc, signature, exceptions)) {
                             @Override public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean iface) {
-                                if (owner.startsWith("jakarta/")) members.add(new Member(owner, name, desc, true));
+                                if (owner.startsWith("jakarta/")) members.add(new Member(caller, owner, name, desc,
+                                        true, opcode == Opcodes.INVOKESTATIC, iface, false));
+                                super.visitMethodInsn(opcode, owner, name, desc, iface);
                             }
                             @Override public void visitFieldInsn(int opcode, String owner, String name, String desc) {
-                                if (owner.startsWith("jakarta/")) members.add(new Member(owner, name, desc, false));
+                                if (owner.startsWith("jakarta/")) members.add(new Member(caller, owner, name, desc,
+                                        false, opcode == Opcodes.GETSTATIC || opcode == Opcodes.PUTSTATIC, false,
+                                        opcode == Opcodes.PUTFIELD || opcode == Opcodes.PUTSTATIC));
+                                super.visitFieldInsn(opcode, owner, name, desc);
                             }
                             @Override public void visitInvokeDynamicInsn(String name, String desc, Handle bootstrap, Object... args) {
                                 inspect(bootstrap);
                                 for (Object arg : args) inspect(arg);
+                                super.visitInvokeDynamicInsn(name, desc, bootstrap, args);
                             }
-                            @Override public void visitLdcInsn(Object value) { inspect(value); }
+                            @Override public void visitLdcInsn(Object value) { inspect(value); super.visitLdcInsn(value); }
                             private void inspect(Object value) {
-                                if (value instanceof Handle h && h.getOwner().startsWith("jakarta/"))
-                                    members.add(new Member(h.getOwner(),h.getName(),h.getDesc(),h.getTag() >= Opcodes.H_INVOKEVIRTUAL));
+                                if (value instanceof Handle h && h.getOwner().startsWith("jakarta/")) {
+                                    int tag = h.getTag();
+                                    members.add(new Member(caller, h.getOwner(), h.getName(), h.getDesc(),
+                                            tag >= Opcodes.H_INVOKEVIRTUAL, tag == Opcodes.H_INVOKESTATIC
+                                            || tag == Opcodes.H_GETSTATIC || tag == Opcodes.H_PUTSTATIC,
+                                            h.isInterface(), tag == Opcodes.H_PUTFIELD || tag == Opcodes.H_PUTSTATIC));
+                                }
                                 if (value instanceof ConstantDynamic c) {
                                     inspect(c.getBootstrapMethod());
                                     for(int i=0; i<c.getBootstrapMethodArgumentCount(); i++) inspect(c.getBootstrapMethodArgument(i));
@@ -53,15 +96,17 @@ public final class LinkageVerifier {
                         };
                     }
                 };
-                new ClassReader(entry.data()).accept(new ClassRemapper(visitor, new Remapper(Opcodes.ASM9) {
+                reader.accept(new ClassRemapper(visitor, new Remapper(Opcodes.ASM9) {
                     @Override public String map(String n) {
                         if (n.startsWith("jakarta/")) types.add(n);
                         if (!NamespaceRules.internalName(n).equals(n)) missing.add("Unmigrated type: " + n);
                         return n;
                     }
                     @Override public Object mapValue(Object v) {
-                        if (v instanceof String s && s.matches("jakarta[./][A-Za-z0-9_$./]+"))
-                            types.add(s.replace('.', '/'));
+                        if (v instanceof String s) {
+                            String type = NamespaceRules.reflectiveType(s);
+                            if (type != null && type.startsWith("jakarta/")) types.add(type);
+                        }
                         return super.mapValue(v);
                     }
                 }), 0);
@@ -69,23 +114,108 @@ public final class LinkageVerifier {
         }
         try (Index index = new Index(migrated, classpath)) {
             for (String type : types) if (index.find(type) == null) missing.add("Missing Jakarta class: " + type);
-            for (Member member : members)
-                if (!hasMember(index, member, member.owner, new HashSet<>()))
-                    missing.add("Missing Jakarta " + (member.method ? "method: " : "field: ") + member.owner + "." + member.name + member.desc);
+            for (Supertype link : supertypes) {
+                Header h = index.find(link.name);
+                if (h == null) continue;
+                if (h.isInterface() != link.iface || (!link.iface && (h.access & Opcodes.ACC_FINAL) != 0))
+                    missing.add("Incompatible Jakarta supertype: " + link.caller + " -> " + link.name);
+                if (!accessibleType(h, link.caller, link.name))
+                    missing.add("Inaccessible Jakarta supertype: " + link.caller + " -> " + link.name);
+            }
+            for (Member member : members) checkMember(index, member, missing);
+            for (Provider provider : providers) checkProvider(index, provider, missing);
         }
+        if (!preflight.sha256().equals(JakartaBridge.sha256(migrated)))
+            throw new IOException("Input changed during linkage verification");
         return new Findings(missing);
     }
-    private static boolean hasMember(Index index, Member m, String name, Set<String> visited) throws IOException {
-        if (name == null || !visited.add(name)) return false;
+
+    private static boolean samePackage(String a, String b) {
+        int slash = a.lastIndexOf('/');
+        return slash == b.lastIndexOf('/') && a.regionMatches(0, b, 0, slash + 1);
+    }
+
+    private static boolean accessibleType(Header h, String caller, String name) {
+        return (h.access & Opcodes.ACC_PUBLIC) != 0 || samePackage(caller, name);
+    }
+
+    private static void checkMember(Index index, Member m, Set<String> missing) throws IOException {
+        String label = (m.method ? "method: " : "field: ") + m.owner + "." + m.name + m.desc;
+        Header owner = index.find(m.owner);
+        if (owner == null) return; // already reported by the type scan
+        if (!accessibleType(owner, m.caller, m.owner))
+            missing.add("Inaccessible Jakarta class: " + m.owner + " from " + m.caller);
+        if (m.method && owner.isInterface() != m.iface)
+            missing.add("Incompatible Jakarta class/interface reference: " + m.owner);
+        Declaration found = resolve(index, m, m.owner, new HashSet<>());
+        if (found == null) {
+            missing.add("Missing Jakarta " + label);
+            return;
+        }
+        int access = found.access;
+        if (m.isStatic != ((access & Opcodes.ACC_STATIC) != 0))
+            missing.add("Incompatible Jakarta static/instance " + label);
+        if (m.write && (access & Opcodes.ACC_FINAL) != 0 && !m.caller.equals(found.owner))
+            missing.add("Write to final Jakarta " + label);
+        if (!accessibleMember(index, m.caller, found))
+            missing.add("Inaccessible Jakarta " + label + " from " + m.caller);
+    }
+
+    private static boolean accessibleMember(Index index, String caller, Declaration found) throws IOException {
+        if ((found.access & Opcodes.ACC_PUBLIC) != 0 || caller.equals(found.owner)) return true;
+        if ((found.access & Opcodes.ACC_PRIVATE) != 0) return false;
+        if (samePackage(caller, found.owner)) return true;
+        return (found.access & Opcodes.ACC_PROTECTED) != 0 && subtype(index, caller, found.owner, new HashSet<>());
+    }
+
+    private static Declaration resolve(Index index, Member m, String name, Set<String> visited) throws IOException {
+        if (name == null || !visited.add(name)) return null;
         if (visited.size() > 128) throw new IOException("Hierarchy limit exceeded");
         Header h = index.find(name);
+        if (h == null) return null;
+        Integer access = (m.method ? h.methods : h.fields).get(m.name + "\0" + m.desc);
+        if (access != null && !(m.method && h.isInterface() && !name.equals(m.owner)
+                && (access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)) != 0))
+            return new Declaration(name, access);
+        if (m.name.equals("<init>")) return null;
+        // Methods search the superclass first; fields search direct superinterfaces first.
+        if (m.method) {
+            Declaration parent = resolve(index, m, h.parent, visited);
+            if (parent != null && (!h.isInterface() || (parent.access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC)) == Opcodes.ACC_PUBLIC))
+                return parent;
+        }
+        for (String iface : h.interfaces) {
+            Declaration inherited = resolve(index, m, iface, visited);
+            if (inherited != null) return inherited;
+        }
+        return m.method ? null : resolve(index, m, h.parent, visited);
+    }
+
+    private static boolean subtype(Index index, String name, String target, Set<String> visited) throws IOException {
+        if (name == null || !visited.add(name)) return false;
+        if (visited.size() > 128) throw new IOException("Hierarchy limit exceeded");
+        if (name.equals(target)) return true;
+        Header h = index.find(name);
         if (h == null) return false;
-        if ((m.method ? h.methods : h.fields).contains(m.name + "\0" + m.desc)) return true;
-        if (m.name.equals("<init>")) return false;
-        if (hasMember(index,m,h.parent,visited)) return true;
-        for (String iface : h.interfaces) if (hasMember(index,m,iface,visited)) return true;
+        if (subtype(index, h.parent, target, visited)) return true;
+        for (String iface : h.interfaces) if (subtype(index, iface, target, visited)) return true;
         return false;
     }
+
+    private static void checkProvider(Index index, Provider p, Set<String> missing) throws IOException {
+        Header provider = index.find(p.implementation);
+        if (index.find(p.service) == null) missing.add("Missing service type: " + p.service);
+        if (provider == null) {
+            missing.add("Missing service provider: " + p.implementation);
+            return;
+        }
+        if ((provider.access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE)) != Opcodes.ACC_PUBLIC
+                || (provider.methods.getOrDefault("<init>\0()V", 0) & Opcodes.ACC_PUBLIC) == 0)
+            missing.add("Service provider needs a public concrete class and public no-arg constructor: " + p.implementation);
+        if (!subtype(index, p.implementation, p.service, new HashSet<>()))
+            missing.add("Service provider does not implement " + p.service + ": " + p.implementation);
+    }
+
     static final class Index implements Closeable {
         final List<ZipFile> jars = new ArrayList<>();
         final Map<String, Optional<Header>> cache = new HashMap<>();
@@ -125,12 +255,12 @@ public final class LinkageVerifier {
             try {
                 ClassReader r = new ClassReader(b);
                 if (!r.getClassName().equals(name)) throw new IOException("Classpath name mismatch: " + name);
-                Set<String> methods = new HashSet<>(), fields = new HashSet<>();
+                Map<String,Integer> methods = new HashMap<>(), fields = new HashMap<>();
                 r.accept(new ClassVisitor(Opcodes.ASM9) {
-                    @Override public MethodVisitor visitMethod(int a, String n, String d, String s, String[] ex) { methods.add(n + "\0" + d); return null; }
-                    @Override public FieldVisitor visitField(int a, String n, String d, String s, Object v) { fields.add(n + "\0" + d); return null; }
+                    @Override public MethodVisitor visitMethod(int a, String n, String d, String s, String[] ex) { methods.put(n + "\0" + d, a); return null; }
+                    @Override public FieldVisitor visitField(int a, String n, String d, String s, Object v) { fields.put(n + "\0" + d, a); return null; }
                 }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-                return new Header(r.getSuperName(),r.getInterfaces(),methods,fields);
+                return new Header(r.getAccess(), r.getSuperName(),r.getInterfaces(),methods,fields);
             } catch (RuntimeException e) { throw new IOException("Unparseable classpath class: " + name,e); }
         }
         @Override public void close() throws IOException { IOException failure=null; for (var j : jars) try { j.close(); } catch(IOException e) {failure=e;} if(failure!=null) throw failure; }

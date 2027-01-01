@@ -8,7 +8,7 @@ Dependency archives can be malicious or malformed. Core does not extract or exec
 
 ## Residual risk
 - ASM/JDK ZIP parser bugs, malformed inputs, CPU/memory pressure and local races remain possible. Run analysis of untrusted archives in an isolated, resource-limited environment without secrets or network access.
-- The current implementation is not a complete JVM linker or malware scanner. It checks Jakarta type and referenced member existence; it does not prove access, invocation kind, all external references, custom attributes, bytecode safety or runtime behavior. It supports ordinary non-modular flat JARs only; verifier does not model multi-release classpath selection.
+- The current implementation is not a complete JVM linker or malware scanner. The development sources check referenced Jakarta types, selected invocation and access rules, remapped member collisions and service provider compatibility. They do not fully model module boundaries, nestmates, protected receivers, competing default methods, dynamic reflection, custom attributes, bytecode safety or runtime behavior. It supports ordinary non-modular flat JARs only; verifier does not model multi-release classpath selection.
 - Known CVEs in the original library survive transformation. Audit source dependencies, validate integrity, maintain provenance, and never use transformation as a security patch.
 - A dependency may contain malicious static initializers or other functionality; the transformed artifact is not declared safe to execute.
 

@@ -12,6 +12,36 @@ Upgrading Spring Boot should not mean waiting indefinitely for an abandoned util
 - Conservative handling of annotations, descriptors, signatures, bytecode instructions, method handles, service descriptors and exact reflective class-name strings through ASM.
 - No execution or extraction of input JARs, no writes to the original artifact or automatic changes to your dependency graph.
 
+## Development branch: verified migration
+
+The published **0.1.0** binaries do **not** include the following commands.
+Build this checkout locally first. Use a dedicated Maven local repository to
+keep development artifacts separate from the published preview.
+
+    mvn -Dmaven.repo.local="$PWD/.local-m2" clean install
+    java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar migrate legacy.jar migrated.jar target-api.jar --json
+
+The CLI also accepts a trailing --json for scan, transform and verify.
+Reports use schemaVersion 1. A scan or raw transformation is not a linkage
+check: linkagePassed is null until verification runs. Exit 0 indicates
+success, 1 a blocked scan or missing linkage during verification, and 2
+invalid usage or an operation that could not complete. The verified
+migration command checks the candidate before creating the requested output.
+It refuses to replace a file. Keep the original dependency available for
+rollback. Use the target application's Jakarta API JARs, not legacy API
+implementations. Review reports before sharing: they may include type names.
+
+For a Maven consumer whose dependencies include the target APIs, run this
+from its project directory using the same absolute local repository path:
+
+    mvn -Dmaven.repo.local=/absolute/path/to/.local-m2 \
+      io.github.urstrrulyasad.jakartabridge:bridge-maven-plugin:0.1.0:migrate \
+      -DjakartaBridge.input=legacy.jar -DjakartaBridge.output=migrated.jar
+
+The plugin uses compile and runtime dependencies (including provided APIs)
+rather than test-only libraries. It never modifies the consumer POM.
+For Gradle, see the [included build and offline example](bridge-gradle-plugin/README.md).
+
 ## Compatibility
 Java 17 is the target bytecode baseline. The project uses ASM 9.11.1 for class-file transformation; it has no Spring runtime dependency. The CI matrix tests Java 17 and 21 with the following Spring Boot patch releases:
 | Spring Boot | Target |
