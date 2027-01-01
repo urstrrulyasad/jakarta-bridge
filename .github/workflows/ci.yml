@@ -15,7 +15,7 @@ jobs:
         java: ['17', '21']
         spring: ['3.5.16', '4.0.11', '4.1.4', '4.2.1']
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-java@v5
