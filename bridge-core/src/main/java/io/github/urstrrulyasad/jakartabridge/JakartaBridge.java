@@ -168,6 +168,13 @@ public final class JakartaBridge {
                         blockers.add("Invalid UTF-8 service descriptor: " + name);
                     }
                 }
+            } else if (name.equals(SpringConditions.FILE)) {
+                try {
+                    data = SpringConditions.rewrite(data, source, mappings);
+                    if (hasLegacyResource(data)) blockers.add("Unmapped resource reference: " + name);
+                } catch (IllegalArgumentException unsupported) {
+                    blockers.add("Unsupported Spring Boot condition metadata: " + name);
+                }
             } else if (hasLegacyResource(data)) {
                 blockers.add("Unmapped resource reference: " + name);
             }
