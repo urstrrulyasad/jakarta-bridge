@@ -1,5 +1,6 @@
 package io.github.urstrrulyasad.jakartabridge.maven;
 
+import io.github.urstrrulyasad.jakartabridge.ScanInventory;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
@@ -38,7 +39,7 @@ class DependencyInventoryTest {
         var items = new ArrayList<>(List.of(dependency("b", "runtime", legacy),
                 dependency("a", "compile", legacy), dependency("c", "test", blocked)));
         Path report = dir.resolve("first.json");
-        assertEquals(new DependencyInventory.Summary(0, 2, 1, 0, 0, 0),
+        assertEquals(new ScanInventory.Summary(0, 2, 1, 0, 0, 0),
                 DependencyInventory.scan(items, "all", report, log));
         Collections.reverse(items);
         Path second = dir.resolve("second.json");
@@ -56,11 +57,11 @@ class DependencyInventoryTest {
         var items = List.of(dependency("clean","compile",jar("clean.jar","notes")),
                 dependency("provided","provided",jar("api.jar","META-INF/other.SF")),
                 dependency("test","test",null));
-        assertEquals(new DependencyInventory.Summary(1,0,1,0,1,0),
+        assertEquals(new ScanInventory.Summary(1,0,1,0,1,0),
                 DependencyInventory.scan(items, "production", null, log));
-        assertEquals(new DependencyInventory.Summary(1,0,0,0,2,0),
+        assertEquals(new ScanInventory.Summary(1,0,0,0,2,0),
                 DependencyInventory.scan(items, "runtime", null, log));
-        assertEquals(new DependencyInventory.Summary(1,0,1,1,0,0),
+        assertEquals(new ScanInventory.Summary(1,0,1,1,0,0),
                 DependencyInventory.scan(items, "all", null, log));
         assertThrows(IllegalArgumentException.class, () -> DependencyInventory.scan(items, "typo", null, log));
     }

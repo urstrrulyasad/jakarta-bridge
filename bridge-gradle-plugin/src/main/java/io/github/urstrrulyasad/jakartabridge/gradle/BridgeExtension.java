@@ -10,5 +10,7 @@ public interface BridgeExtension {
     ConfigurableFileCollection getTargetClasspath();
     RegularFileProperty getInputJar();
     RegularFileProperty getOutputJar();
+    RegularFileProperty getScanReport();
+    Property<Boolean> getFailOnLegacy();
     Property<Boolean> getFailOnBlockers();
 }

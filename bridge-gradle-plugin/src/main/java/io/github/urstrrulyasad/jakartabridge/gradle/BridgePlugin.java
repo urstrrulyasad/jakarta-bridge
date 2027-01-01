@@ -12,6 +12,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import io.github.urstrrulyasad.jakartabridge.ScanInventory;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -20,6 +22,7 @@ public final class BridgePlugin implements Plugin<Project> {
     public void apply(Project project) {
         BridgeExtension options = project.getExtensions().create("jakartaBridge", BridgeExtension.class);
         options.getFailOnBlockers().convention(false);
+        options.getFailOnLegacy().convention(false);
         project.getPluginManager().withPlugin("java", ignored -> options.getScanClasspath()
                 .convention((Object) project.getConfigurations().getByName("runtimeClasspath")));
         project.getTasks().register("jakartaBridgeScan", task -> {
@@ -47,9 +50,8 @@ public final class BridgePlugin implements Plugin<Project> {
         return property.get().getAsFile().toPath().toAbsolutePath().normalize();
     }
 
-    private static List<Path> jars(FileCollection collection, boolean strict) throws IOException {
+    private static List<Path> targetJars(FileCollection collection) throws IOException {
         List<Path> paths = collection.getFiles().stream().map(file -> file.toPath().toAbsolutePath().normalize())
-                .filter(path -> strict || path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"))
                 .distinct().sorted().toList();
         if (paths.size() > 256) throw new IOException("JAR count limit exceeded");
         for (Path path : paths) {
@@ -62,19 +64,35 @@ public final class BridgePlugin implements Plugin<Project> {
 
     private static void scan(Task task, BridgeExtension options) {
         try {
-            List<Path> dependencies = jars(options.getScanClasspath(), false);
-            boolean blocked = false;
-            var bridge = new JakartaBridge();
-            task.getLogger().lifecycle("JakartaBridge scanning {} resolved JAR(s); non-JAR artifacts excluded", dependencies.size());
-            for (Path jar : dependencies) {
-                var report = bridge.scan(jar);
+            var inputs = new ArrayList<ScanInventory.Input>();
+            int excluded = 0;
+            // FileCollection can include local files without Maven metadata. Use the
+            // resolved classpath order and basename, never absolute cache directories.
+            for (var file : options.getScanClasspath().getFiles()) {
+                if (!file.getName().toLowerCase(Locale.ROOT).endsWith(".jar")) { excluded++; continue; }
+                if (inputs.size() >= 256) throw new IOException("JAR count limit exceeded");
+                String id = String.format(Locale.ROOT, "jar:%03d:%s", inputs.size()+1, file.getName());
+                inputs.add(new ScanInventory.Input(id, "scanClasspath", file.toPath()));
+            }
+            Path reportPath = options.getScanReport().isPresent() ? require(options.getScanReport(), "scanReport") : null;
+            var summary = ScanInventory.scan(inputs, "scanClasspath", 0, excluded, reportPath, row -> {
+                var report = row.report();
+                String id = row.input().coordinate();
+                if (report == null) {
+                    task.getLogger().warn("{} incomplete: missing, linked or unreadable JAR", id);
+                    return;
+                }
                 task.getLogger().lifecycle("{} sha256={} classes={} changedClasses={} eligible={}",
-                        jar.getFileName(), report.sha256(), report.classes(), report.changedClasses(), report.eligible());
+                        id, report.sha256(), report.classes(), report.changedClasses(), report.eligible());
                 report.mappings().forEach(m -> task.getLogger().lifecycle("  mapping: {}", m));
                 report.blockers().forEach(m -> task.getLogger().warn("  blocker: {}", m));
-                blocked |= !report.eligible();
-            }
-            if (blocked && options.getFailOnBlockers().get()) throw new GradleException("JakartaBridge found blocked archives");
+            });
+            task.getLogger().lifecycle("JakartaBridge scan: {}", summary);
+            if (summary.incomplete() != 0) throw new GradleException("JakartaBridge dependency scan incomplete");
+            if (options.getFailOnLegacy().get() && summary.requiresReview())
+                throw new GradleException("Legacy or unsupported dependencies require review");
+            if (options.getFailOnBlockers().get() && summary.review() != 0)
+                throw new GradleException("JakartaBridge found blocked archives");
         } catch (IOException failure) {
             throw new GradleException("JakartaBridge dependency scan failed: " + failure.getMessage(), failure);
         }
@@ -84,7 +102,7 @@ public final class BridgePlugin implements Plugin<Project> {
         Path input = require(options.getInputJar(), "inputJar");
         Path output = require(options.getOutputJar(), "outputJar");
         try {
-            List<Path> targets = jars(options.getTargetClasspath(), true);
+            List<Path> targets = targetJars(options.getTargetClasspath());
             // Inputs and output must be JARs. Publishing to any existing file is forbidden by core.
             if (!input.toString().toLowerCase(Locale.ROOT).endsWith(".jar")
                     || !output.toString().toLowerCase(Locale.ROOT).endsWith(".jar")
@@ -102,7 +120,7 @@ public final class BridgePlugin implements Plugin<Project> {
     private static void verify(Task task, BridgeExtension options) {
         Path output = require(options.getOutputJar(), "outputJar");
         try {
-            var report = new LinkageVerifier().verify(output, jars(options.getTargetClasspath(), true));
+            var report = new LinkageVerifier().verify(output, targetJars(options.getTargetClasspath()));
             report.missing().forEach(m -> task.getLogger().warn("  {}", m));
             if (!report.passed()) throw new GradleException("JakartaBridge static linkage checks failed");
             task.getLogger().lifecycle("Static Jakarta checks passed for {}; behavioral compatibility unverified", output.getFileName());

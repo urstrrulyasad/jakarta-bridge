@@ -59,6 +59,16 @@ plugins {
 dependencies { implementation files('legacy.jar') }
 jakartaBridge {
     inputJar.set(layout.projectDirectory.file('legacy.jar'))
+    if (providers.gradleProperty('report').isPresent()) {
+        scanReport.set(layout.projectDirectory.file(providers.gradleProperty('report').get()))
+    }
+    if (providers.gradleProperty('duplicates').isPresent()) {
+        scanClasspath.setFrom(files('legacy.jar','second.jar','note.txt'))
+    }
+    if (providers.gradleProperty('broken').isPresent()) {
+        scanClasspath.setFrom(files('legacy.jar','broken.jar'))
+    }
+    failOnLegacy.set(providers.gradleProperty('strictScan').isPresent())
     outputJar.set(layout.buildDirectory.file('jakarta/migrated.jar'))
     if (!providers.gradleProperty('missingTarget').isPresent()) {
         targetClasspath.from(files('modern.jar'))
@@ -67,7 +77,32 @@ jakartaBridge {
 GRADLE
 run() { "$GRADLE" --offline --no-daemon --console=plain -PbridgeRepository="$BRIDGE_REPOSITORY" "$@"; }
 before="$(sha256sum legacy.jar)"
-run jakartaBridgeScan >scan.log
+cp legacy.jar second.jar
+printf 'not an archive' >broken.jar
+printf 'not a dependency' >note.txt
+run jakartaBridgeScan -Preport=scan.json >scan.log
+grep -Fq '"action":"MIGRATE"' scan.json
+grep -Fq '"coordinate":"jar:001:legacy.jar"' scan.json
+if grep -Fq "$WORK" scan.json; then echo 'Report contains local path'; exit 1; fi
+scan_hash="$(sha256sum scan.json)"
+if run jakartaBridgeScan -Preport=scan.json >exists.log 2>&1; then
+    echo 'Existing report accepted'; exit 1
+fi
+grep -Fq 'scanReport must be a new file' exists.log
+test "$scan_hash" = "$(sha256sum scan.json)"
+if run jakartaBridgeScan -Preport=strict.json -PstrictScan -Pduplicates >strict.log 2>&1; then
+    echo 'Strict scan accepted legacy references'; exit 1
+fi
+grep -Fq 'Legacy or unsupported dependencies' strict.log
+grep -Fq '"sameContentAs":"jar:001:legacy.jar"' strict.json
+grep -Fq '"migrate":2' strict.json
+grep -Fq '"nonJar":1' strict.json
+if run jakartaBridgeScan -Preport=broken.json -Pbroken >incomplete.log 2>&1; then
+    echo 'Unreadable JAR was ignored'; exit 1
+fi
+grep -Fq 'dependency scan incomplete' incomplete.log
+grep -Fq '"action":"INCOMPLETE"' broken.json
+grep -Fq '"incomplete":1' broken.json
 grep -q 'javax/servlet/ServletRequest -> jakarta/servlet/ServletRequest' scan.log
 if run jakartaBridgeMigrate -PmissingTarget >missing.log 2>&1; then
     cat missing.log; echo 'Migration without target API unexpectedly succeeded'; exit 1

@@ -143,6 +143,8 @@ Scan reports blocked/legacy dependencies and never alters local Maven cache cont
 
 #### Dependency report (source build)
 
+For the same report format on a Gradle classpath, see the [Gradle scan guide](bridge-gradle-plugin/README.md#optional-dependency-scan-report).
+
 Install this branch into an isolated local Maven repository first; the previously published 0.1.0 binary does not include these options. In the consumer module use the same repository, a fresh output name and an existing, trusted report directory:
 
 ```bash
@@ -154,7 +156,7 @@ mvn io.github.urstrrulyasad.jakartabridge:bridge-maven-plugin:0.1.0:scan \
 
 - `all` (default) includes test dependencies. `production` excludes tests but includes provided and system dependencies. `runtime` selects only compile and runtime scopes. These are filters **after** Maven resolves its test graph, not switches to prevent dependency downloads. Use Maven offline mode only with a complete cache.
 - Without `scanReport`, the scan is log-only. A requested UTF-8 JSON file is written before a strict scan fails, using a temporary file and a no-replace hard link in the same directory. Unsupported filesystems or an existing destination fail the goal. Use a unique path per module and run; never write into the dependency cache.
-- The version 1 report sorts resolved JARs by `groupId:artifactId:type:classifier:version` and scope. A missing classifier is the empty field. Each record has an action: `NO_MAPPING`, `MIGRATE` (candidate only), `REVIEW` (blocked), or `INCOMPLETE` (missing, unpackaged reactor output, unreadable or invalid JAR). Strict mode fails on any of the last three. Package reactor modules first. Non-JARs and scope exclusions are counted separately.
+- The version 1 report sorts resolved JARs by `groupId:artifactId:type:classifier:version` and scope. A missing classifier is the empty field. Each record has an action: `NO_MAPPING`, `MIGRATE` (candidate only), `REVIEW` (blocked), or `INCOMPLETE` (missing, symlinked, unpackaged reactor output, unreadable or invalid JAR). Strict mode fails on any of the last three. Package reactor modules first. Non-JARs and scope exclusions are counted separately.
 - Successful reads include the SHA-256, class counts and the first 100 mappings and blockers each, with full counts and individual detail text limited to 1,024 UTF-16 units plus an ellipsis. `sameContentAs` points to the first coordinate with identical bytes, not necessarily a dependency conflict. No local file paths or exception messages are added to the report; dependency names and archive metadata may still be sensitive. This is neither duplicate-class analysis nor a compatibility certificate.
 
 ### Option C — executable CLI
