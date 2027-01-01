@@ -26,7 +26,7 @@ The integration fixture in bridge-integration-tests also exercises a legacy `@ja
 | Java | scan | Path to input JAR | Report: input hash, classes, candidate count, mappings, blockers |
 | Java | transform | Input and new output Path | New JAR and Report; exception on blocker |
 | Java | verify | Migrated JAR and list of target JAR paths | Findings with missing or unmigrated types/members |
-| Maven | scan | Project with resolved dependencies | Maven log; optionally fails on blocker/legacy |
+| Maven | scan | Project with resolved dependencies | Maven log, optional new JSON file via jakartaBridge.scanReport; filter via jakartaBridge.scanScope; strict failures retain report |
 | Maven | transform | jakartaBridge.input, jakartaBridge.output | New JAR, logged hashes |
 | Maven | verify | jakartaBridge.input; project dependencies | Failed Maven goal if missing/ambiguous Jakarta linkage |
 | CLI | scan/transform/verify | Positional arguments | Text report and status code |
