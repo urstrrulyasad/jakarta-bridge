@@ -18,6 +18,16 @@ public final class JakartaBridge {
         public Report { mappings = Collections.unmodifiableSet(new TreeSet<>(mappings)); blockers = List.copyOf(blockers); }
         public boolean eligible() { return blockers.isEmpty(); }
     }
+    /** A completed static check refused migration. No output has been published. */
+    public static final class LinkageFailure extends IOException {
+        private final List<String> missing;
+        private LinkageFailure(LinkageVerifier.Findings findings) {
+            super("Static Jakarta linkage check failed: " + findings.missing());
+            missing = List.copyOf(findings.missing());
+        }
+        public List<String> missing() { return missing; }
+    }
+
     /** Result of a single validated migration operation. */
     public record MigrationResult(Report report, LinkageVerifier.Findings findings, String outputSha256) {}
     /**
@@ -33,7 +43,7 @@ public final class JakartaBridge {
         try {
             Report report=transform(input,jar);
             var findings=new LinkageVerifier().verify(jar,List.copyOf(targetClasspath));
-            if(!findings.passed()) throw new IOException("Static Jakarta linkage check failed: " + findings.missing());
+            if (!findings.passed()) throw new LinkageFailure(findings);
             String checksum=sha256(jar);
             Files.move(jar,absolute);
             return new MigrationResult(report,findings,checksum);

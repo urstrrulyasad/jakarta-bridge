@@ -33,6 +33,7 @@ public final class LinkageVerifier {
         Set<Member> members = new HashSet<>();
         Set<Provider> providers = new HashSet<>();
         Set<Supertype> supertypes = new HashSet<>();
+        Map<String,Set<String>> children = new HashMap<>();
         var entries = Archive.read(migrated);
         if (!preflight.sha256().equals(JakartaBridge.sha256(migrated)))
             throw new IOException("Input changed during linkage scan");
@@ -55,6 +56,10 @@ public final class LinkageVerifier {
                 // A non-null delegate ensures ASM visits nested annotations and record components.
                 ClassVisitor visitor = new ClassVisitor(Opcodes.ASM9, new ClassWriter(0)) {
                     @Override public void visit(int v, int a, String n, String sig, String parent, String[] interfaces) {
+                        if (parent != null && !parent.equals("java/lang/Object"))
+                            children.computeIfAbsent(parent, k -> new HashSet<>()).add(caller);
+                        if (interfaces != null) for (String iface : interfaces)
+                            children.computeIfAbsent(iface, k -> new HashSet<>()).add(caller);
                         if (parent != null && parent.startsWith("jakarta/"))
                             supertypes.add(new Supertype(caller, parent, false));
                         if (interfaces != null) for (String iface : interfaces)
@@ -124,10 +129,100 @@ public final class LinkageVerifier {
             }
             for (Member member : members) checkMember(index, member, missing);
             for (Provider provider : providers) checkProvider(index, provider, missing);
+            checkCallbacks(index, supertypes, providers, children, missing);
         }
         if (!preflight.sha256().equals(JakartaBridge.sha256(migrated)))
             throw new IOException("Input changed during linkage verification");
         return new Findings(missing);
+    }
+
+    // A container invokes callbacks that may never appear at a call site inside the JAR.
+    // Restrict checks to implementations linked to a Jakarta supertype, their in-JAR
+    // descendants and Jakarta service providers. Never instantiate the supplied types.
+    private static void checkCallbacks(Index index, Set<Supertype> links, Set<Provider> providers,
+                                       Map<String,Set<String>> children, Set<String> missing) throws IOException {
+        var pending = new ArrayDeque<String>();
+        for (Supertype link : links) pending.add(link.caller);
+        for (Provider provider : providers) pending.add(provider.implementation);
+        Set<String> seen = new HashSet<>();
+        int budget = 2_000_000;
+        while (!pending.isEmpty()) {
+            String name = pending.removeFirst();
+            if (!seen.add(name)) continue;
+            pending.addAll(children.getOrDefault(name, Set.of()));
+            Header type = index.find(name);
+            if (type == null || (type.access & (Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT)) != 0) continue;
+
+            // A class declaration takes precedence over defaults, even if abstract.
+            Map<String,Integer> methods = new HashMap<>();
+            var contracts = new ArrayDeque<String>();
+            Set<String> hierarchy = new HashSet<>();
+            for (String current = name; current != null; ) {
+                if (!hierarchy.add(current) || hierarchy.size() > 128)
+                    throw new IOException("Invalid or excessive callback hierarchy");
+                Header h = index.find(current);
+                if (h == null) {
+                    if (current.startsWith("jakarta/")) missing.add("Missing Jakarta class: " + current);
+                    break;
+                }
+                for (var member : h.methods.entrySet()) {
+                    if (--budget < 0) throw new IOException("Callback inspection budget exceeded");
+                    if ((member.getValue() & Opcodes.ACC_PRIVATE) == 0)
+                        methods.putIfAbsent(member.getKey(), member.getValue());
+                }
+                Collections.addAll(contracts, h.interfaces);
+                current = h.parent;
+            }
+            Map<String,List<Declaration>> candidates = new HashMap<>();
+            Map<String,String> required = new TreeMap<>();
+            while (!contracts.isEmpty()) {
+                String owner = contracts.removeFirst();
+                if (!hierarchy.add(owner)) continue;
+                if (hierarchy.size() > 128) throw new IOException("Excessive callback hierarchy");
+                Header h = index.find(owner);
+                if (h == null || !h.isInterface()) {
+                    if (owner.startsWith("jakarta/")) missing.add("Missing Jakarta interface: " + owner);
+                    continue;
+                }
+                Collections.addAll(contracts, h.interfaces);
+                for (var member : h.methods.entrySet()) {
+                    if (--budget < 0) throw new IOException("Callback inspection budget exceeded");
+                    int access = member.getValue();
+                    if ((access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC)) != Opcodes.ACC_PUBLIC) continue;
+                    String key = member.getKey();
+                    candidates.computeIfAbsent(key, k -> new ArrayList<>()).add(new Declaration(owner, access));
+                    if (owner.startsWith("jakarta/")) required.putIfAbsent(key, owner);
+                }
+            }
+            for (var callback : required.entrySet()) {
+                String key = callback.getKey();
+                Integer flags = methods.get(key);
+                if (flags != null) {
+                    if ((flags & (Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) == Opcodes.ACC_PUBLIC)
+                        continue;
+                } else {
+                    // A more-specific redeclaration can mask a default, including by
+                    // making it abstract. Two unrelated defaults are ambiguous.
+                    int defaults = 0;
+                    for (Declaration d : candidates.get(key)) {
+                        if ((d.access & Opcodes.ACC_ABSTRACT) != 0) continue;
+                        boolean masked = false;
+                        for (Declaration other : candidates.get(key)) {
+                            if (--budget < 0) throw new IOException("Callback inspection budget exceeded");
+                            if (other != d && subtype(index, other.owner, d.owner, new HashSet<>())) {
+                                masked = true;
+                                break;
+                            }
+                        }
+                        if (!masked) defaults++;
+                    }
+                    if (defaults == 1) continue;
+                }
+                missing.add("Unresolved Jakarta callback: " + name + " -> " + callback.getValue()
+                        + "." + key.replace("\0", ""));
+                if (missing.size() > Archive.MAX_ENTRIES) throw new IOException("Too many callback findings");
+            }
+        }
     }
 
     private static boolean samePackage(String a, String b) {

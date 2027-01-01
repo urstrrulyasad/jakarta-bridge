@@ -1,0 +1,51 @@
+# Jakarta callback checks
+
+Frameworks can call a library even when the calling code is not in its JAR.
+For example, a servlet container invokes a filter's lifecycle methods. Simply
+checking the library's own method calls cannot detect an abstract interface
+method added to the target API that the migrated library does not implement.
+
+Build the development sources and use the target application's resolved API
+JARs. The published 0.1.0 preview does not contain this check.
+
+    java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar migrate legacy-filter.jar candidate.jar jakarta.servlet-api.jar --json
+
+The verifier inspects concrete implementations of Jakarta supertypes, their
+in-archive descendants, and relevant service providers. It matches public
+instance methods by name and exact JVM descriptor, including inherited class
+implementations. The most specific interface declarations decide whether a
+unique default implementation remains. An abstract redeclaration can mask an
+older default. A required callback cannot be satisfied by a static, abstract
+or non-public method.
+
+For a synthetic target interface with an added method, a failed migration
+returns exit code 2 and a report like:
+
+    {"schemaVersion":1,"command":"migrate","error":"linkage_failed","linkagePassed":false,"missing":["Unresolved Jakarta callback: app/Handler -> jakarta/servlet/Callback.onEvent()V"]}
+
+No candidate is written. The Java API throws JakartaBridge.LinkageFailure,
+a subtype of IOException. Call missing() on it to obtain the same list. The
+standalone verify command retains exit 1 for a completed negative check.
+Review class and method names before sharing reports.
+
+If a callback is unresolved, first supply the complete target API and relevant
+parent classes. If the descriptor has changed or the target contract added a
+method, update and recompile the implementation or select a compatible library.
+The tool does not synthesize a default body or guess what the framework expects.
+
+## Scope
+
+This check is conservative. It covers public instance contracts declared in
+Jakarta interfaces reachable through the inspected hierarchy. It does not
+discover every external subclass, model arbitrary framework reflection, check
+all superclass abstract methods, or certify runtime behavior. Missing parent
+dependencies may leave an implementation unresolved. A hierarchy is limited
+to 128 types per implementation and the check uses a bounded inspection budget.
+
+The integration fixture compiles a filter against javax.servlet, migrates it,
+then calls init, doFilter and destroy through the actual Jakarta Servlet
+interface using synthetic requests. This test loads only the known fixture;
+the verifier does not instantiate application code. Run the Maven reactor
+with a supported JDK and the desired Spring Boot BOM version, for example:
+
+    mvn -B -ntp clean verify -Dspring-boot.version=4.2.1
