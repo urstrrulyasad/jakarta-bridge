@@ -1,0 +1,39 @@
+plugins {
+    id 'java-gradle-plugin'
+}
+
+group = 'io.github.urstrrulyasad.jakartabridge'
+version = '0.1.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+repositories {
+    // Optional repository populated using the root Maven install.
+    if (providers.gradleProperty('bridgeRepository').isPresent()) {
+        maven { url = uri(providers.gradleProperty('bridgeRepository').get()) }
+    }
+    mavenLocal()
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'io.github.urstrrulyasad.jakartabridge:bridge-core:0.1.0'
+}
+
+gradlePlugin {
+    plugins {
+        jakartaBridge {
+            id = 'io.github.urstrrulyasad.jakartabridge'
+            implementationClass = 'io.github.urstrrulyasad.jakartabridge.gradle.BridgePlugin'
+            displayName = 'JakartaBridge'
+            description = 'Explicit offline Java EE JAR migration and static verification'
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

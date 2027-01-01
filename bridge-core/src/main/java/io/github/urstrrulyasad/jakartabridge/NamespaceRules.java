@@ -29,9 +29,45 @@ public final class NamespaceRules {
     public static String binaryName(String name) {
         return internalName(name.replace('.', '/')).replace('/', '.');
     }
+    /** Preserve the conservative ASCII namespace grammar without recursive regex matching. */
+    static boolean validBinaryName(String name) {
+        if (name.isEmpty() || name.length() > 1024) return false;
+        boolean first = true;
+        for (int i = 0; i < name.length(); i++) {
+            char ch = name.charAt(i);
+            if (ch > 127) return false;
+            if (ch == '.' && !first) {
+                first = true;
+            } else if (first ? Character.isJavaIdentifierStart(ch) : Character.isJavaIdentifierPart(ch)) {
+                if (Character.isIdentifierIgnorable(ch)) return false;
+                first = false;
+            } else return false;
+        }
+        return !first;
+    }
+
+    /** Exact binary/internal names, Class.forName array names and object descriptors only. */
+    static String reflectiveType(String value) {
+        int dimensions = 0;
+        while (dimensions < value.length() && value.charAt(dimensions) == '[') dimensions++;
+        if (dimensions > 255) return null;
+        String name = value;
+        if (value.startsWith("L", dimensions) && value.endsWith(";")) {
+            name = value.substring(dimensions + 1, value.length() - 1);
+            if (dimensions == 0 && name.indexOf('.') >= 0) return null;
+        } else if (dimensions != 0) return null;
+        if (!name.startsWith("javax.") && !name.startsWith("javax/") &&
+            !name.startsWith("jakarta.") && !name.startsWith("jakarta/")) return null;
+        if (name.indexOf('.') >= 0 && name.indexOf('/') >= 0) return null;
+        return validBinaryName(name.replace('/', '.')) ? name.replace('.', '/') : null;
+    }
+
+    private static final java.util.regex.Pattern LEGACY_TOKEN =
+            java.util.regex.Pattern.compile("javax[./][A-Za-z0-9_$./]+");
+
     static boolean containsLegacy(String value) {
         // Tokenize rather than blindly replacing substrings (e.g. javax.sql and javax.crypto).
-        var matcher = java.util.regex.Pattern.compile("javax[./][A-Za-z0-9_$./]+").matcher(value);
+        var matcher = LEGACY_TOKEN.matcher(value);
         while (matcher.find()) {
             String s = matcher.group();
             if (!internalName(s.replace('.', '/')).equals(s.replace('.', '/'))) return true;
