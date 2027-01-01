@@ -2,6 +2,7 @@ package io.github.urstrrulyasad.jakartabridge.cli;
 
 import io.github.urstrrulyasad.jakartabridge.JakartaBridge;
 import io.github.urstrrulyasad.jakartabridge.LinkageVerifier;
+import io.github.urstrrulyasad.jakartabridge.MigrationPlan;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -25,6 +26,11 @@ public final class Main {
         try {
             input = Path.of(args[1]);
             return switch (args[0]) {
+                case "plan" -> {
+                    var plan = MigrationPlan.inspect(Arrays.stream(args, 1, n).map(Path::of).toList());
+                    printPlan(out, plan, json);
+                    yield plan.needsReview() ? 1 : 0;
+                }
                 case "scan" -> {
                     if (n != 2) yield usage(err);
                     var report = bridge.scan(input);
@@ -43,6 +49,14 @@ public final class Main {
                     var cp = Arrays.stream(args, 3, n).map(Path::of).toList();
                     var result = bridge.migrate(input, Path.of(args[2]), cp);
                     print(out, "migrate", result.report(), result.outputSha256(), json);
+                    yield 0;
+                }
+                case "rollback" -> {
+                    if (n != 6) yield usage(err);
+                    var result = bridge.rollback(input, Path.of(args[2]), Path.of(args[3]), args[4], args[5]);
+                    if (json) out.println("{\"schemaVersion\":1,\"command\":\"rollback\",\"restoredSha256\":\""
+                            + result.restoredSha256() + "\"}");
+                    else out.println("Recovered an unchanged copy of the original. SHA-256: " + result.restoredSha256());
                     yield 0;
                 }
                 case "verify" -> {
@@ -67,7 +81,7 @@ public final class Main {
     }
 
     private static int usage(PrintStream err) {
-        err.println("Usage: scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | verify OUTPUT.jar [TARGET-API.jar ...] (append --json for structured output)");
+        err.println("Usage: plan INPUT.jar [MORE.jar ...] | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] (append --json for structured output)");
         return 2;
     }
 
@@ -88,6 +102,38 @@ public final class Main {
         if (digest != null) out.println("Output SHA-256: " + digest);
         if (verified) out.println("Static linkage checks passed. Run application regression tests before use.");
         else out.println(r.eligible() ? "No known layout/resource blockers (verify and test before use)." : "Manual review required.");
+    }
+
+    private static void printPlan(PrintStream out, MigrationPlan plan, boolean json) {
+        if (!json) {
+            for (var item : plan.artifacts()) {
+                out.printf("#%d %s %s%n", item.index(), item.action(), item.report().sha256());
+                item.report().mappings().forEach(m -> out.println("  " + safe(m)));
+                item.report().blockers().forEach(b -> out.println("  BLOCKED: " + safe(b)));
+            }
+            plan.duplicateClasses().forEach((name, owners) ->
+                    out.println("Duplicate: " + safe(name) + " in " + owners));
+            out.println("Inventory only. Verify the migrated classpath and test before use.");
+            return;
+        }
+        out.print("{\"schemaVersion\":1,\"command\":\"plan\",\"needsReview\":" + plan.needsReview()
+                + ",\"artifacts\":[");
+        for (var item : plan.artifacts()) {
+            var report = item.report();
+            if (item.index() > 1) out.print(",");
+            out.print("{\"index\":" + item.index() + ",\"action\":\"" + item.action()
+                    + "\",\"inputSha256\":\"" + report.sha256() + "\",\"classes\":" + report.classes()
+                    + ",\"changedClasses\":" + report.changedClasses() + ",\"mappings\":" + array(report.mappings())
+                    + ",\"blockers\":" + array(report.blockers()) + "}");
+        }
+        out.print("],\"duplicateClasses\":[");
+        boolean first = true;
+        for (var entry : plan.duplicateClasses().entrySet()) {
+            if (!first) out.print(",");
+            out.print("{\"entry\":" + quote(entry.getKey()) + ",\"inputs\":" + entry.getValue() + "}");
+            first = false;
+        }
+        out.println("]}");
     }
 
     private static String safe(String text) {

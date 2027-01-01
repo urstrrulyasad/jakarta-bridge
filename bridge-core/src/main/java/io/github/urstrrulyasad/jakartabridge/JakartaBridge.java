@@ -42,6 +42,74 @@ public final class JakartaBridge {
             Files.deleteIfExists(staging);
         }
     }
+    /** Digest of the recovered, unmodified original. */
+    public record RollbackResult(String restoredSha256) {}
+
+    /**
+     * Recover an independent copy of the retained original using a successful migration result.
+     * This does not reverse-engineer migrated bytes or modify either archive.
+     */
+    public RollbackResult rollback(Path original, Path migrated, Path destination,
+                                   MigrationResult migration) throws IOException {
+        Objects.requireNonNull(migration, "Migration result required");
+        if (!migration.report().eligible() || !migration.findings().passed())
+            throw new IOException("Successful migration result required");
+        return rollback(original, migrated, destination, migration.report().sha256(), migration.outputSha256());
+    }
+
+    /**
+     * Reproduce the exact original in a new file. Supply BOTH trusted SHA-256 digests
+     * recorded at migration time, never values freshly inferred from unknown archives.
+     * The digests establish byte identity, not provenance or authorization.
+     */
+    public RollbackResult rollback(Path original, Path migrated, Path destination,
+                                   String expectedOriginalSha256, String expectedMigratedSha256) throws IOException {
+        validateDigest(expectedOriginalSha256);
+        validateDigest(expectedMigratedSha256);
+        if (!Files.isRegularFile(original, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(migrated, LinkOption.NOFOLLOW_LINKS))
+            throw new IOException("Both rollback sources must be regular, non-symbolic-link files");
+        if (Files.isSameFile(original, migrated))
+            throw new IOException("Original and migrated archives must be distinct files");
+        Path output = destination.toAbsolutePath().normalize();
+        Path parent = output.getParent();
+        if (parent == null || !Files.isDirectory(parent)) throw new IOException("Output parent must exist");
+        if (!Files.notExists(output, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Rollback destination unavailable");
+        if (!expectedMigratedSha256.equalsIgnoreCase(sha256(migrated)))
+            throw new IOException("Migrated archive checksum differs from the migration record");
+        Path staged = Files.createTempFile(parent, ".jakartabridge-rollback-", ".tmp");
+        try {
+            // Hash the staged copy, not just the original before copying. Limit bytes even
+            // if the source changes during the read. Never decompress or execute either JAR.
+            try (InputStream in = Files.newInputStream(original, LinkOption.NOFOLLOW_LINKS);
+                 OutputStream out = Files.newOutputStream(staged, StandardOpenOption.WRITE,
+                         StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS)) {
+                byte[] buffer = new byte[8192];
+                long total = 0;
+                for (int n; (n = in.read(buffer)) != -1;) {
+                    if ((total += n) > Archive.MAX_TOTAL) throw new IOException("Rollback input size limit exceeded");
+                    out.write(buffer, 0, n);
+                }
+            }
+            String digest = sha256(staged);
+            if (!expectedOriginalSha256.equalsIgnoreCase(digest)
+                    || !expectedOriginalSha256.equalsIgnoreCase(sha256(original)))
+                throw new IOException("Original archive checksum differs from the migration record");
+            if (!expectedMigratedSha256.equalsIgnoreCase(sha256(migrated)))
+                throw new IOException("Migrated archive changed during rollback");
+            // No REPLACE_EXISTING or ATOMIC_MOVE: reject a concurrent destination creation.
+            Files.move(staged, output);
+            return new RollbackResult(digest);
+        } finally {
+            Files.deleteIfExists(staged);
+        }
+    }
+
+    private static void validateDigest(String digest) throws IOException {
+        if (digest == null || !digest.matches("[0-9a-fA-F]{64}"))
+            throw new IOException("Expected a 64-character SHA-256 digest");
+    }
+
     private record Result(Report report, List<Archive.Entry> entries) {}
     public Report scan(Path input) throws IOException { return process(input).report(); }
 
@@ -69,7 +137,15 @@ public final class JakartaBridge {
         return result.report;
     }
 
+    Report scanClasses(Path input, Collection<String> names) throws IOException {
+        return process(input, names).report();
+    }
+
     private Result process(Path input) throws IOException {
+        return process(input, null);
+    }
+
+    private Result process(Path input, Collection<String> inventory) throws IOException {
         String checksum = sha256(input);
         List<Archive.Entry> source = Archive.read(input), result = new ArrayList<>();
         if (!checksum.equals(sha256(input))) throw new IOException("Input changed during scan");
@@ -105,6 +181,7 @@ public final class JakartaBridge {
                 blockers.add("Unsupported archive layout: " + name);
             if (name.endsWith(".class") && !name.startsWith("META-INF/")) {
                 classes++;
+                if (inventory != null && !name.equals("module-info.class")) inventory.add(name);
                 try {
                     ClassReader reader = new ClassReader(data);
                     if (!name.equals(reader.getClassName() + ".class"))
