@@ -48,3 +48,14 @@ steps above, or point CHROMIUM_PATH at a trusted installed Chromium executable.
 The integrated test covers both roles, a real CLI JAR scan, Maven declarations,
 mobile layout and downloads. A skipped scanner test means the Java build was missing.
 See [the API](openapi.yaml). This development UI is not part of the published 0.1.0 artifacts.
+
+### Review a local CLI plan
+
+Run the built CLI with `plan first.jar second.jar --json > plan.json`.
+Exit status 1 means review is needed; a valid plan can still be imported.
+Sign in as operator and open **Review a CLI migration plan**. Select a UTF-8
+schema v1 file up to 2 MiB. Row numbers follow CLI input order. Shared classes
+count duplicate entries involving that input. The preview shows decisions and
+counts only, without uploading the file or adding it to history. Clear the plan
+or sign out to discard it. This is untrusted planning data, not verification:
+no JAR is opened, migrated or executed by the preview.
