@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Bounded diagnostics only. OSGi metadata is not transformed or approved. */
+/** Bounded diagnostics for version-constrained legacy OSGi imports. */
 final class OsgiImportReview {
     private static final int MAX_HEADER = 131_072;
     private static final int MAX_DIAGNOSTICS = 64;
@@ -49,8 +49,14 @@ final class OsgiImportReview {
         }
     }
 
+    static boolean validVersion(String value) {
+        if (value.startsWith("\"") && value.endsWith("\"") && value.length() >= 2)
+            value = value.substring(1, value.length() - 1);
+        return value.length() <= 128 && VERSION_VALUE.matcher(value).matches();
+    }
+
     /** Quotes delimit OSGi ranges and directives containing commas/semicolons. */
-    private static List<String> split(String text, char delimiter) {
+    static List<String> split(String text, char delimiter) {
         List<String> result = new ArrayList<>();
         boolean quoted = false, escaped = false;
         int start = 0;

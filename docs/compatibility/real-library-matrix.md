@@ -81,9 +81,51 @@ The scanner reports exact recognized versioned imports as additional
 manual-review diagnostics. It does not edit the manifest, drop versions or
 directives, guess equivalent package versions, or permit raw transformation of
 these archives. Unknown header syntax retains the generic manifest blocker.
-The next safe step is a separately reviewed target-specific OSGi migration plan
+For versioned imports, the next safe step is a separately reviewed target-specific OSGi migration plan
 that specifies package ranges using actual target-bundle exports and includes
 a resolver test against the complete application bundle graph.
+
+### Bounded unversioned OSGi package-import migration
+
+Only an exact, unversioned package path in the main `Import-Package` header
+of an unsigned OSGi manifest version 2 is eligible for rewriting, and only
+when the same package is independently evidenced by a migrated structural
+bytecode type reference from that archive. Reflective strings alone are
+not evidence. Mixed `javax.annotation` imports, wildcard or multi-path
+clauses, legacy imports with any directive or attribute (including a
+version range), ambiguous duplicates before or after rename, unknown
+parameters, other legacy headers such as `uses` and dynamic imports, named
+sections, signatures/digests, oversized or malformed manifest lines and
+unsupported encodings remain blocked. Nonlegacy import clauses with
+unambiguous existing version constraints are preserved exactly as values.
+No target version is invented, and no OSGi resolver or runtime behavior is
+certified.
+
+The physical UTF-8 manifest is parsed with continuation joins and checked
+against Java's manifest parser. The output is re-folded only within the
+one ASCII import header, with all unrelated main-header and separator bytes
+unchanged; parsed attributes are compared before and after with exactly
+the intended import name replacements. No original archive bytes are
+changed and no embedded Maven POM is rewritten, stripped or exempted.
+
+Actual pinned Commons FileUpload 1.5, Commons Email 1.5 and Tiles Servlet
+2.2.2 CLI scans recognize 2, 4 and 2 import mappings respectively and now
+each retain exactly the authentic embedded POM blocker (previously three
+blockers). Their changed-class counts remain 5, 16 and 26, their source
+digests are unchanged, and raw archive transformation still refuses all
+three without producing output. A separate static comparison of the three
+actual implementation-produced candidate manifest byte streams confirmed
+all non-import bytes were identical to the originals. A synthetic OSGi
+JAR compiled against Servlet 4.0.1 with typed ServletRequest and
+HttpServletRequest method calls migrated via the actual CLI, retained its
+export version, rescanned without mappings and passed static verification
+against the pinned Servlet 6.1.0 API; omitting that target failed linkage.
+The two existing experimental classpath
+projection checks retain their exact byte accounting, linkage and
+structural closure criteria; their primary refusal assertions now pin the
+remaining POM blocker and the precise manifest mappings. This is not a
+full migration of any of these three original archives.
+
 
 ### Classic JSP tag-library descriptors
 

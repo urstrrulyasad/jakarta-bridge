@@ -25,11 +25,13 @@ CASES = {
     "org.apache.commons:commons-email:1.5": {
         "sha256": "ee8479906abb2c355a46a0a9845cfa1803bcc3c520a34baea4a6cf4e1f0f0cc1",
         "companions": (MAIL, ACTIVATION), "classes": 21, "types": 325,
+        "manifestImports": ("javax.activation", "javax.mail", "javax.mail.internet", "javax.mail.util"),
         "resources": {"META-INF/LICENSE.txt", "META-INF/NOTICE.txt", "META-INF/mime.types"},
     },
     "commons-fileupload:commons-fileupload:1.5": {
         "sha256": "51f7b3dcb4e50c7662994da2f47231519ff99707a5c7fb7b05f4c4d3a1728c14",
         "companions": (SERVLET, PORTLET, IO), "classes": 56, "types": 486,
+        "manifestImports": ("javax.servlet", "javax.servlet.http"),
         "resources": {"META-INF/LICENSE.txt", "META-INF/NOTICE.txt"},
     },
 }
@@ -108,12 +110,18 @@ def regression(cache, cli, pins, coordinate):
         if (code != 1 or scan["eligible"] is not False or scan["inputSha256"] != source["sha256"]
                 or scan["changedClasses"] != source["changedClasses"]):
             raise ValueError("Primary scan must remain blocked")
-        expected_blockers = {"Legacy reference in manifest", "Unmapped resource reference: META-INF/MANIFEST.MF"}
-        expected_blockers |= {"Unmapped resource reference: " + n for n in metadata(coordinate) if n.endswith("/pom.xml")}
-        if set(scan["blockers"]) != expected_blockers:
-            raise ValueError("Primary blocker set changed")
+        expected_blockers = {"Unmapped resource reference: " + n for n in metadata(coordinate) if n.endswith("/pom.xml")}
+        expected_imports = {
+            "OSGi unversioned import: " + name + " -> jakarta." + name[len("javax."):]
+            for name in case["manifestImports"]
+        }
+        actual_imports = {mapping for mapping in scan["mappings"] if mapping.startswith("OSGi unversioned import: ")}
+        if set(scan["blockers"]) != expected_blockers or actual_imports != expected_imports:
+            raise ValueError("Primary blocker or manifest mapping set changed")
         code, refusal = invoke(cli, "transform", jar, blocked)
-        if code != 2 or refusal.get("error") != "transformation_blocked" or blocked.exists():
+        if (code != 2 or refusal.get("error") != "transformation_blocked" or blocked.exists()
+                or refusal.get("inputSha256") != source["sha256"] or refusal.get("eligible") is not False
+                or set(refusal.get("blockers", [])) != expected_blockers):
             raise ValueError("Primary migration unexpectedly permitted")
         if digest(jar) != source["sha256"]:
             raise ValueError("Primary source changed on refusal")
@@ -141,7 +149,8 @@ def regression(cache, cli, pins, coordinate):
                 or [item["sha256"] for item in closure["inputs"]] != expected_digests):
             raise ValueError("Projection closure failed")
         result = {"coordinate": coordinate, "sourceSha256": source["sha256"], "primaryStatus": "blocked",
-                  "diagnosticOnly": True, "detachedMetadataSha256": detached, "preservedResourceSha256": retained,
+                  "diagnosticOnly": True, "primaryBlockers": sorted(expected_blockers), "primaryManifestMappings": sorted(actual_imports),
+                  "detachedMetadataSha256": detached, "preservedResourceSha256": retained,
                   "sourceClassSha256": classes, "projectionManifestSha256": manifest_hash, "projectionSha256": digest(projected),
                   "migratedProjectionSha256": digest(output), "closure": closure}
     if digest(jar) != source["sha256"] or any(digest(p) != pins[c]["sha256"] for p, c in zip(targets, case["companions"])):
