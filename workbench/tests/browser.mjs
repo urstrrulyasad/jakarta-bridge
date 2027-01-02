@@ -2,14 +2,48 @@ import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createWorkbench } from '../server/main.mjs';
 
 const {server,tokens}=createWorkbench();
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const base='http://127.0.0.1:'+server.address().port;
-let browser;
+let browser, fixture;
+function runLocal(command,args,expected=0) {
+  const result=spawnSync(command,args,{maxBuffer:2*1024*1024,timeout:90000});
+  assert.equal(result.status,expected,result.error?.message||result.stderr?.toString());
+  return result.stdout;
+}
+
+async function comparisonFixture() {
+  fixture=await mkdtemp(join(tmpdir(),'jb-workbench-compare-'));
+  const src=join(fixture,'src'), apiDir=join(fixture,'api'), appDir=join(fixture,'app');
+  await mkdir(src); await mkdir(apiDir); await mkdir(appDir);
+  const sources=[];
+  for(const name of ['Alpha','Beta','Gamma']) {
+    const file=join(src,name+'.java');
+    await writeFile(file,`package jakarta.servlet; public interface ${name} {}`);
+    sources.push(file);
+  }
+  const client=join(src,'Client.java');
+  await writeFile(client,'package example; public class Client { jakarta.servlet.Alpha left; jakarta.servlet.Beta right; jakarta.servlet.Gamma common; }');
+  runLocal('javac',['--release','17','-d',apiDir,...sources]);
+  runLocal('javac',['--release','17','-cp',apiDir,'-d',appDir,client]);
+  const candidate=join(fixture,'candidate.jar');
+  runLocal('jar',['--create','--file',candidate,'-C',appDir,'.']);
+  const target=(name,classes)=>{
+    const output=join(fixture,name+'.jar');
+    runLocal('jar',['--create','--file',output,...classes.flatMap(c=>['-C',apiDir,'jakarta/servlet/'+c+'.class'])]);
+    return output;
+  };
+  const full=target('full',['Alpha','Beta','Gamma']), left=target('left',['Beta']), right=target('right',['Alpha']);
+  const compare=(a,b,exit)=>runLocal('java',['-jar','../bridge-cli/target/bridge-cli-0.2.0-all.jar',
+    'compare-targets',candidate,'--left',a,'--right',b,'--json'],exit);
+  return {bothFail:compare(left,right,1),half:compare(full,right,1),bothPass:compare(full,full,0)};
+}
 try {
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
   const page=await browser.newPage();
@@ -45,6 +79,47 @@ try {
   page.off('request',collect);
   assert.deepEqual(requests,[]);
   await panel.locator('summary').click();
+  // Real compare-targets JSON from synthetic, never executed class files.
+  const comparisons=await comparisonFixture();
+  const comparePanel=page.locator('.comparison');
+  await comparePanel.locator('summary').click();
+  const chooseComparison=buffer=>comparePanel.locator('input').setInputFiles({
+    name:'private-comparison.json',mimeType:'application/json',buffer});
+  const comparisonRequests=[];
+  const compareCollect=req=>comparisonRequests.push(req.method());
+  page.on('request',compareCollect);
+  await chooseComparison(comparisons.bothFail);
+  await comparePanel.getByText('At least one target reports static linkage failure',{exact:true}).waitFor();
+  assert.equal(await comparePanel.getByText('Reported static linkage fail',{exact:true}).count(),2);
+  const comparisonGroups=comparePanel.locator('.findings');
+  assert.match(await comparisonGroups.nth(0).innerText(),/Missing Jakarta class: jakarta\/servlet\/Alpha/);
+  assert.match(await comparisonGroups.nth(1).innerText(),/Missing Jakarta class: jakarta\/servlet\/Beta/);
+  assert.match(await comparisonGroups.nth(2).innerText(),/Missing Jakarta class: jakarta\/servlet\/Gamma/);
+  assert.equal(await comparePanel.locator('input').inputValue(),'');
+  await chooseComparison(comparisons.half);
+  await comparePanel.getByText('Reported static linkage pass',{exact:true}).waitFor();
+  assert.equal(await comparePanel.getByText('Reported static linkage fail',{exact:true}).count(),1);
+  await chooseComparison(comparisons.bothPass);
+  await comparePanel.getByText('Both targets report static linkage pass',{exact:true}).waitFor();
+  assert.equal(await comparePanel.getByText('Reported static linkage pass',{exact:true}).count(),2);
+  assert.match(await comparePanel.innerText(),/No fallback, migration approval or runtime certification/);
+  await chooseComparison(Buffer.from('{"private-invalid":true}'));
+  await comparePanel.getByRole('alert').waitFor();
+  assert.equal(await comparePanel.locator('.comparison-targets').count(),0);
+  assert.ok(!(await comparePanel.innerText()).includes('private-invalid'));
+  const ambiguous=Buffer.from(comparisons.bothPass.toString().replace('"schemaVersion":1','"schemaVersion":2,"schemaVersion":1'));
+  await chooseComparison(ambiguous);
+  await comparePanel.getByRole('alert').waitFor();
+  assert.equal(await comparePanel.locator('.comparison-targets').count(),0);
+  await chooseComparison(comparisons.bothFail);
+  await comparePanel.getByText('At least one target reports static linkage failure',{exact:true}).waitFor();
+  await comparePanel.getByRole('button',{name:'Clear comparison'}).click();
+  assert.equal(await comparePanel.locator('.comparison-targets').count(),0);
+  await chooseComparison(comparisons.bothFail);
+  await comparePanel.getByText('At least one target reports static linkage failure',{exact:true}).waitFor();
+  page.off('request',compareCollect);
+  assert.deepEqual(comparisonRequests,[]);
+  assert.ok(!(await comparePanel.innerText()).includes('private-comparison.json'));
   await page.locator('#artifact').setInputFiles('../bridge-cli/pom.xml');
   const run=page.getByRole('button',{name:'Run inspection'});
   await run.click();
@@ -65,13 +140,19 @@ try {
   await page.setViewportSize({width:360,height:800});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.getByRole('button',{name:'Sign out'}).click();
+  await login('operator');
+  assert.equal(await page.locator('.comparison-targets').count(),0);
+  assert.equal(await page.locator('.comparison input').inputValue(),'');
+  await page.getByRole('button',{name:'Sign out'}).click();
   await login('reader');
+  assert.equal(await page.locator('.comparison').count(),0);
   await page.locator('#report').waitFor();
   assert.equal(await page.locator('#artifact').count(),0);
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   assert.deepEqual(unexpected,[]);
-  console.log('PASS: local sign-in, manifest, four downloads, Java scan, mobile, sign-out and reader history');
+  console.log('PASS: local sign-in, real CLI plan and target comparison, zero uploads, manifest, downloads, Java scan, mobile, sign-out and reader history');
 } finally {
   await browser?.close();
+  if (fixture) await rm(fixture,{recursive:true,force:true});
   server.close();
 }
