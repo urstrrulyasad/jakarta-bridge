@@ -47,6 +47,7 @@ class ServletAttributeTest {
     @Test void exactServletKeysAreMigratedAndNotTreatedAsClasses() throws IOException {
         for (String suffix : List.of("include.path_info", "include.servlet_path", "forward.mapping",
                 "error.exception", "async.request_uri", "context.orderedLibs",
+                "request.X509Certificate", "request.ssl_session_id",
                 "jsp.jstl.fmt.locale", "jsp.jstl.fmt.fallbackLocale", "jsp.jstl.fmt.localizationContext",
                 "jsp.jstl.fmt.timeZone", "jsp.jstl.sql.dataSource", "jsp.jstl.sql.maxRows")) {
             String legacy = "javax.servlet." + suffix;
@@ -85,5 +86,35 @@ class ServletAttributeTest {
         assertTrue(verifier.verify(typed, List.of()).missing().contains(
                 "Missing Jakarta class: jakarta/servlet/include/path_info"));
         assertFalse(bridge.scan(fixture("prefix javax.servlet.include.path_info", null)).eligible());
+    }
+
+    @Test void sslKeysNeverExemptDescriptorsOrNonExactStrings() throws IOException {
+        for(String suffix : List.of("X509Certificate", "ssl_session_id")) {
+            String legacy="javax.servlet.request."+suffix;
+            String modern="jakarta.servlet.request."+suffix;
+            String internal="jakarta/servlet/request/"+suffix;
+            assertTrue(verifier.verify(fixture(modern,null),List.of()).passed());
+            assertTrue(bridge.scan(fixture(modern,null)).mappings().isEmpty());
+            for(String value : List.of(modern+"_suffix",internal,"[L"+modern+";","L"+internal+";",
+                    modern.toUpperCase(java.util.Locale.ROOT))) {
+                // Case-variant strings outside the Jakarta namespace are ordinary strings.
+                if(value.startsWith("JAKARTA.")) {
+                    assertTrue(bridge.scan(fixture(value,null)).mappings().isEmpty());
+                } else {
+                    assertFalse(NamespaceRules.jakartaServletAttribute(value));
+                    assertFalse(verifier.verify(fixture(value,null),List.of()).passed(),value);
+                }
+            }
+            for(String value : List.of(legacy+"_suffix",legacy.replace('.','/'),"[L"+legacy+";",
+                    "prefix "+legacy)) {
+                assertEquals(value,NamespaceRules.servletAttribute(value));
+                assertFalse(verifier.verify(fixture(value,null),List.of()).passed(),value);
+            }
+            Path typed=fixture(legacy,"L"+legacy.replace('.','/')+";");
+            Path migrated=dir.resolve("typed-"+suffix+".jar");
+            bridge.transform(typed,migrated);
+            assertTrue(verifier.verify(migrated,List.of()).missing().contains("Missing Jakarta class: "+internal));
+            assertFalse(bridge.scan(fixture("prefix "+legacy,null)).eligible());
+        }
     }
 }

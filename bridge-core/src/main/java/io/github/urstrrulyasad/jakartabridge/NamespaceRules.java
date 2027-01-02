@@ -57,6 +57,8 @@ public final class NamespaceRules {
         "error.servlet_name", "error.status_code",
         "async.request_uri", "async.context_path", "async.mapping", "async.path_info",
         "async.servlet_path", "async.query_string", "context.tempdir", "context.orderedLibs",
+        // Jakarta Servlet 6.1, SSL Attributes (section 3.11), and legacy Servlet 4.0.
+        "request.X509Certificate", "request.ssl_session_id",
         // Shared keys from JSTL 1.2 / Jakarta Tags 3.0.2 Config.
         "jsp.jstl.fmt.locale", "jsp.jstl.fmt.fallbackLocale", "jsp.jstl.fmt.localizationContext",
         "jsp.jstl.fmt.timeZone", "jsp.jstl.sql.dataSource", "jsp.jstl.sql.maxRows");
