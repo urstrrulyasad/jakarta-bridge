@@ -354,7 +354,8 @@ public final class JakartaBridge {
                 } catch (IllegalArgumentException unsupported) {
                     blockers.add("Unmapped resource reference: " + name);
                 }
-            } else if (!upper.equals("META-INF/MANIFEST.MF") && hasLegacyResource(data)) {
+            } else if (!upper.equals("META-INF/MANIFEST.MF") && hasLegacyResource(data)
+                    && !HistoricalServletDtd.recognizes(name, data)) {
                 blockers.add("Unmapped resource reference: " + name);
             }
             Archive.validateName(name);
