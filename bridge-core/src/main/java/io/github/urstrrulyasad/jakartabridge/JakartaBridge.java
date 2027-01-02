@@ -177,8 +177,8 @@ public final class JakartaBridge {
         return analyze(checksum, source, result, inventory);
     }
 
-    Report inspectEntries(String checksum, List<Archive.Entry> source) throws IOException {
-        return analyze(checksum, source, new ArrayList<>(), null).report();
+    Report inspectEntries(String checksum, List<Archive.Entry> source, Collection<String> inventory) throws IOException {
+        return analyze(checksum, source, new ArrayList<>(), inventory).report();
     }
 
     private Result analyze(String checksum, List<Archive.Entry> source, List<Archive.Entry> result,

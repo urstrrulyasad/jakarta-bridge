@@ -48,7 +48,21 @@ public final class Main {
                         }
                         first = false;
                     }
-                    if (json) out.println("]}");
+                    if (json) {
+                        out.print("],\"duplicateClasses\":[");
+                        first = true;
+                        for (var duplicate : inventory.duplicateClasses().entrySet()) {
+                            if (!first) out.print(",");
+                            out.print("{\"entry\":" + quote(duplicate.getKey())
+                                    + ",\"owners\":" + array(duplicate.getValue()) + "}");
+                            first = false;
+                        }
+                        out.println("]}");
+                    } else {
+                        inventory.duplicateClasses().forEach((name, owners) ->
+                                out.println("Duplicate class entry: " + safe(name) + " in "
+                                        + owners.stream().map(Main::safe).collect(Collectors.joining(", "))));
+                    }
                     yield 1;
                 }
                 case "plan" -> {
