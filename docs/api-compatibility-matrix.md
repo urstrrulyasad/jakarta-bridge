@@ -18,19 +18,30 @@ Every fixture must produce one changed class, preserve the input digest, have no
 remaining mapped references after migration, fail static linkage verification
 against its legacy-only API and pass against its Jakarta API. Each fixture also
 checks preservation of JDBC, XA and annotation processing descriptors. No
-transformed fixture is loaded or executed by this matrix.
+transformed fixture is loaded or executed by the static
+`ApiCompatibilityMatrixTest`.
 
-Run the matrix from the project root:
+The separate `ApiRuntimeMatrixTest` migrates the same six repository-owned
+classes together and executes those exact fixtures in a test-only loader.
+It resolves Java platform types and delegates Jakarta API names to the
+test classpath without falling back to the original fixtures or legacy API
+JARs. Local test doubles exercise request arguments, a single flush, validation
+groups and bean forwarding, transaction status and checked-exception identity,
+and injected object identity. The lifecycle test discovers the Jakarta
+annotation and invokes its method directly, not through a container.
+No external application archive is accepted or executed by this test.
+
+Run both matrices from the project root:
 
 ```shell
 mvn -ntp -pl bridge-integration-tests -am \
-    -Dtest=ApiCompatibilityMatrixTest -Dsurefire.failIfNoSpecifiedTests=false test
+    -Dtest=ApiCompatibilityMatrixTest,ApiRuntimeMatrixTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
 After populating the Maven cache, repeat with `-o` for offline verification.
 The ordinary reactor `mvn clean verify` includes these tests.
 
-This matrix covers only these six specific typed scenarios. It does not certify
+These matrices cover only these six specific typed scenarios. They do not certify
 every class or method of those specifications, provider behavior, implementation
 libraries, changed semantics, or compatibility of arbitrary customer JARs.
 The separate Spring Boot integration tests exercise selected actual startup and
