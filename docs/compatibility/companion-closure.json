@@ -1,0 +1,314 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "coordinate": "commons-email:commons-email:1.0",
+      "companions": [
+        {
+          "coordinate": "jakarta.mail:jakarta.mail-api:2.1.3",
+          "sha256": "8051b58d75f982f9a5b963b3765426e824b2a64865ef0af17205e455b98db05c"
+        },
+        {
+          "coordinate": "jakarta.activation:jakarta.activation-api:2.1.3",
+          "sha256": "01b176d718a169263e78290691fc479977186bcc6b333487325084d6586f4627"
+        }
+      ],
+      "omitCoordinate": "jakarta.activation:jakarta.activation-api:2.1.3",
+      "outputSha256": "349baf15afff16f7b88a5339ff51b6dda9dda2889de84642cb8b4ebad3d80020",
+      "expected": {
+        "full": {
+          "closure": {
+            "closurePassed": true,
+            "inputs": [
+              {
+                "index": 1,
+                "sha256": "349baf15afff16f7b88a5339ff51b6dda9dda2889de84642cb8b4ebad3d80020",
+                "classes": 9
+              },
+              {
+                "index": 2,
+                "sha256": "8051b58d75f982f9a5b963b3765426e824b2a64865ef0af17205e455b98db05c",
+                "classes": 149
+              },
+              {
+                "index": 3,
+                "sha256": "01b176d718a169263e78290691fc479977186bcc6b333487325084d6586f4627",
+                "classes": 45
+              }
+            ],
+            "referenceTypes": 314,
+            "resolvedByArchives": 173,
+            "resolvedByJdk": 141,
+            "missing": [],
+            "duplicates": []
+          },
+          "verify": {
+            "linkagePassed": true,
+            "missing": []
+          }
+        },
+        "omitted": {
+          "closure": {
+            "closurePassed": false,
+            "inputs": [
+              {
+                "index": 1,
+                "sha256": "349baf15afff16f7b88a5339ff51b6dda9dda2889de84642cb8b4ebad3d80020",
+                "classes": 9
+              },
+              {
+                "index": 2,
+                "sha256": "8051b58d75f982f9a5b963b3765426e824b2a64865ef0af17205e455b98db05c",
+                "classes": 149
+              }
+            ],
+            "referenceTypes": 263,
+            "resolvedByArchives": 128,
+            "resolvedByJdk": 131,
+            "missing": [
+              {
+                "type": "jakarta/activation/DataHandler",
+                "referencedBy": [
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/mail/HtmlEmail"
+                  },
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/mail/MultiPartEmail"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/Part"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimeBodyPart"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimeBodyPart$MimePartDataHandler"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimeMessage"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimeUtility"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/PreencodedMimeBodyPart"
+                  }
+                ]
+              },
+              {
+                "type": "jakarta/activation/DataSource",
+                "referencedBy": [
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/mail/ByteArrayDataSource"
+                  },
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/mail/HtmlEmail"
+                  },
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/mail/MultiPartEmail"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/MultipartDataSource"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimeBodyPart"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimeBodyPart$MimePartDataHandler"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimeMultipart"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimePartDataSource"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimeUtility"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/util/ByteArrayDataSource"
+                  }
+                ]
+              },
+              {
+                "type": "jakarta/activation/FileDataSource",
+                "referencedBy": [
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/mail/MultiPartEmail"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimeBodyPart"
+                  },
+                  {
+                    "archive": 2,
+                    "owner": "jakarta/mail/internet/MimeBodyPart$EncodedFileDataSource"
+                  }
+                ]
+              },
+              {
+                "type": "jakarta/activation/URLDataSource",
+                "referencedBy": [
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/mail/HtmlEmail"
+                  },
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/mail/MultiPartEmail"
+                  }
+                ]
+              }
+            ],
+            "duplicates": []
+          },
+          "verify": {
+            "linkagePassed": false,
+            "missing": [
+              "Missing Jakarta class: jakarta/activation/DataHandler",
+              "Missing Jakarta class: jakarta/activation/DataSource",
+              "Missing Jakarta class: jakarta/activation/FileDataSource",
+              "Missing Jakarta class: jakarta/activation/URLDataSource",
+              "Missing Jakarta interface: jakarta/activation/DataSource"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "coordinate": "commons-fileupload:commons-fileupload:1.1",
+      "companions": [
+        {
+          "coordinate": "jakarta.servlet:jakarta.servlet-api:6.1.0",
+          "sha256": "8a31f465f3593bf2351531a5c952014eb839da96a605b5825b93dd54714c48c4"
+        },
+        {
+          "coordinate": "javax.portlet:portlet-api:1.0",
+          "sha256": "250fd7bfac5f70f799cef286432dffef4dbb612959f8a244940a80bbc0defde6"
+        },
+        {
+          "coordinate": "commons-io:commons-io:1.1",
+          "sha256": "7a34134a135460ae766f8038c09fd3164ec3bf9949d7abcb676bdbc5b674427e"
+        }
+      ],
+      "omitCoordinate": "commons-io:commons-io:1.1",
+      "outputSha256": "c3ea4a8bfe41ce54f50b03933e15e46ac5209285ca2e3c5869e772e6b10cb3ba",
+      "expected": {
+        "full": {
+          "closure": {
+            "closurePassed": true,
+            "inputs": [
+              {
+                "index": 1,
+                "sha256": "c3ea4a8bfe41ce54f50b03933e15e46ac5209285ca2e3c5869e772e6b10cb3ba",
+                "classes": 22
+              },
+              {
+                "index": 2,
+                "sha256": "8a31f465f3593bf2351531a5c952014eb839da96a605b5825b93dd54714c48c4",
+                "classes": 84
+              },
+              {
+                "index": 3,
+                "sha256": "250fd7bfac5f70f799cef286432dffef4dbb612959f8a244940a80bbc0defde6",
+                "classes": 27
+              },
+              {
+                "index": 4,
+                "sha256": "7a34134a135460ae766f8038c09fd3164ec3bf9949d7abcb676bdbc5b674427e",
+                "classes": 41
+              }
+            ],
+            "referenceTypes": 261,
+            "resolvedByArchives": 133,
+            "resolvedByJdk": 128,
+            "missing": [],
+            "duplicates": []
+          },
+          "verify": {
+            "linkagePassed": true,
+            "missing": []
+          }
+        },
+        "omitted": {
+          "closure": {
+            "closurePassed": false,
+            "inputs": [
+              {
+                "index": 1,
+                "sha256": "c3ea4a8bfe41ce54f50b03933e15e46ac5209285ca2e3c5869e772e6b10cb3ba",
+                "classes": 22
+              },
+              {
+                "index": 2,
+                "sha256": "8a31f465f3593bf2351531a5c952014eb839da96a605b5825b93dd54714c48c4",
+                "classes": 84
+              },
+              {
+                "index": 3,
+                "sha256": "250fd7bfac5f70f799cef286432dffef4dbb612959f8a244940a80bbc0defde6",
+                "classes": 27
+              }
+            ],
+            "referenceTypes": 202,
+            "resolvedByArchives": 107,
+            "resolvedByJdk": 92,
+            "missing": [
+              {
+                "type": "org/apache/commons/io/FileCleaner",
+                "referencedBy": [
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/fileupload/disk/DiskFileItem"
+                  }
+                ]
+              },
+              {
+                "type": "org/apache/commons/io/IOUtils",
+                "referencedBy": [
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/fileupload/disk/DiskFileItem"
+                  }
+                ]
+              },
+              {
+                "type": "org/apache/commons/io/output/DeferredFileOutputStream",
+                "referencedBy": [
+                  {
+                    "archive": 1,
+                    "owner": "org/apache/commons/fileupload/disk/DiskFileItem"
+                  }
+                ]
+              }
+            ],
+            "duplicates": []
+          },
+          "verify": {
+            "linkagePassed": true,
+            "missing": []
+          }
+        }
+      }
+    }
+  ]
+}
