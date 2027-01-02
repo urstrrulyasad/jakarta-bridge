@@ -68,6 +68,14 @@
     {
       "coordinate": "jakarta.faces:jakarta.faces-api:4.1.0",
       "sha256": "e9f1951629ddd9e2566832310a8eb3899f36f5ab42462c354b5aed9f8d2d4dde"
+    },
+    {
+      "coordinate": "jakarta.servlet.jsp.jstl:jakarta.servlet.jsp.jstl-api:3.0.2",
+      "sha256": "d55951aefedb543cb16193a873b92d22c40c3b8ba26cfa7ed9229eb118bb9c9b"
+    },
+    {
+      "coordinate": "jakarta.json.bind:jakarta.json.bind-api:3.0.1",
+      "sha256": "d937f01c12d416f0a615a87cd8251c2bdd45f750244ebe288c4ba6d469db0377"
     }
   ],
   "libraries": [
@@ -92,7 +100,7 @@
     {
       "coordinate": "org.springframework:spring-webmvc:5.3.39",
       "sha256": "1ad8a2ba468c07024ba63cb7681bb30a2ecf8d91124f00fdb4a3d184131b87ed",
-      "expected": "blocked",
+      "expected": "linkage_fail",
       "changedClasses": 271
     },
     {
@@ -290,7 +298,7 @@
     {
       "coordinate": "org.springframework:spring-webmvc:3.2.18.RELEASE",
       "sha256": "effcce98fd4e9fa95c9a53e49db801f1e2d011ee6dcbb7a7eb1a3ca3bcb2cfd5",
-      "expected": "blocked",
+      "expected": "linkage_pass",
       "changedClasses": 228
     },
     {
