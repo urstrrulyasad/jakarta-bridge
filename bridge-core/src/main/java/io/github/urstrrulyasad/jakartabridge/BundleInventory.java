@@ -11,11 +11,21 @@ import java.util.zip.*;
  * entries are advisory only; neither the bundle nor its children are approved
  * for transformation by this inventory. No class loading or disk extraction.
  */
-public record BundleInventory(String sha256, List<Library> libraries) {
+public record BundleInventory(String sha256, List<Library> libraries, Map<String,List<String>> duplicateClasses) {
     private static final Set<String> DIRECTORIES = Set.of("BOOT-INF/lib/", "WEB-INF/lib/", "WEB-INF/lib-provided/");
 
     public record Library(String entry, JakartaBridge.Report report) {}
-    public BundleInventory { libraries = List.copyOf(libraries); }
+    public BundleInventory {
+        libraries = List.copyOf(libraries);
+        var sorted = new TreeMap<String,List<String>>();
+        duplicateClasses.forEach((name, owners) -> sorted.put(name, owners.stream().sorted().toList()));
+        duplicateClasses = Collections.unmodifiableMap(sorted);
+    }
+
+    /** Compatibility constructor for manually supplied libraries; no scan-derived duplicate findings. */
+    public BundleInventory(String sha256, List<Library> libraries) {
+        this(sha256, libraries, Map.of());
+    }
 
     public static BundleInventory inspect(Path path) throws IOException {
         String input = JakartaBridge.sha256(path);
@@ -24,18 +34,29 @@ public record BundleInventory(String sha256, List<Library> libraries) {
         var budget = new Budget();
         var libraries = new ArrayList<Library>();
         var bridge = new JakartaBridge();
+        var owners = new TreeMap<String,List<String>>();
         for (var entry : entries) {
             String name = entry.name();
             if (!name.endsWith(".jar") || !DIRECTORIES.contains(name.substring(0, name.lastIndexOf('/') + 1)))
                 continue;
             if (libraries.size() >= 256) throw new IOException("Bundle library count exceeded");
-            var report = bridge.inspectEntries(digest(entry.data()), read(entry.data(), budget));
+            var classes = new ArrayList<String>();
+            var report = bridge.inspectEntries(digest(entry.data()), read(entry.data(), budget), classes);
+            budget.detail(name);
+            // Account for every association, not just duplicates discovered later.
+            // The shared nested-entry limit also bounds the total number of associations.
+            for (String classEntry : classes) {
+                budget.detail(classEntry);
+                budget.detail(name);
+                owners.computeIfAbsent(classEntry, key -> new ArrayList<>()).add(name);
+            }
             for (String value : report.mappings()) budget.detail(value);
             for (String value : report.blockers()) budget.detail(value);
             libraries.add(new Library(name, report));
         }
         if (libraries.isEmpty()) throw new IOException("No supported direct libraries");
-        return new BundleInventory(input, libraries);
+        owners.values().removeIf(list -> list.size() < 2);
+        return new BundleInventory(input, libraries, owners);
     }
 
     private static final class Budget {

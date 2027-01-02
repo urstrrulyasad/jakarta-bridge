@@ -59,6 +59,14 @@ Run the source-built CLI with `bundle application.war --json` or call
 `BundleInventory.inspect(path)`. The report identifies direct, lowercase
 .jar files in BOOT-INF/lib/, WEB-INF/lib/ and WEB-INF/lib-provided/ by entry
 name and SHA-256, and lists mapping candidates and blockers for each.
+The `duplicateClasses` array reports each ordinary .class entry name
+found in more than one direct library and the sorted `owners` list of
+library entry paths. Entry names are advisory (invalid/mismatched
+class files still produce scan blockers); this is not a classloader
+analysis. Multi-release paths and module-info.class are excluded, as
+are application classes and deeper nested libraries. Duplicate rows and
+owner paths are sorted lexically, not by classpath precedence. Library rows
+retain the outer archive entry order.
 It never loads, extracts, repacks or transforms the application. Treat entry
 names and findings as sensitive when sharing a report.
 
@@ -70,7 +78,9 @@ classes, custom paths or deeper levels. Obtain the original standalone
 libraries and use plan and migrate on those before rebuilding from source.
 The outer archive retains standard scan limits; up to 256 inner libraries
 share a separate 128 MiB expanded budget, 20,000 entries and 4 Mi characters
-of findings, with the existing 16 MiB per-entry limit.
+of findings and class/owner associations (including unique classes), with
+the existing 16 MiB per-entry limit. Exceeding a limit refuses the entire
+inventory, never a partial duplicate list.
 
 ## Servlet attribute strings
 
