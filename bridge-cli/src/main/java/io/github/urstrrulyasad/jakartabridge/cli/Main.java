@@ -3,6 +3,7 @@ package io.github.urstrrulyasad.jakartabridge.cli;
 import io.github.urstrrulyasad.jakartabridge.JakartaBridge;
 import io.github.urstrrulyasad.jakartabridge.LinkageVerifier;
 import io.github.urstrrulyasad.jakartabridge.MigrationPlan;
+import io.github.urstrrulyasad.jakartabridge.MavenPomReview;
 import io.github.urstrrulyasad.jakartabridge.BundleInventory;
 import io.github.urstrrulyasad.jakartabridge.MultiReleaseInventory;
 import io.github.urstrrulyasad.jakartabridge.StructuralClosure;
@@ -81,6 +82,12 @@ public final class Main {
                     var plan = MigrationPlan.inspect(Arrays.stream(args, 1, n).map(Path::of).toList());
                     printPlan(out, plan, json);
                     yield plan.needsReview() ? 1 : 0;
+                }
+                case "pom-review" -> {
+                    if (n != 2) yield usage(err);
+                    var review = MavenPomReview.inspect(input);
+                    printPomReview(out, review, json);
+                    yield review.complete() ? 1 : 2;
                 }
                 case "scan" -> {
                     if (n != 2) yield usage(err);
@@ -164,7 +171,7 @@ public final class Main {
     }
 
     private static int usage(PrintStream err) {
-        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | closure INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
+        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | pom-review INPUT.jar | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | closure INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
         return 2;
     }
 
@@ -306,6 +313,52 @@ public final class Main {
             out.println("Read-only view; no migration approval, signature, runtime or linkage certification.");
         }
     }
+
+    private static void printPomReview(PrintStream out, MavenPomReview review, boolean json) {
+        if (!json) {
+            out.println("Embedded Maven declarations (not resolved dependencies); manual review required. " + review.inputSha256());
+            review.archiveBlockers().forEach(blocker -> out.println("  BLOCKED: " + safe(blocker)));
+            if (review.descriptors().isEmpty()) out.println("No embedded Maven POM entries found.");
+            for (var descriptor : review.descriptors()) {
+                out.println(safe(descriptor.entry()) + " (inspected=" + descriptor.inspected() + ")");
+                if (descriptor.issue() != null) out.println("  " + safe(descriptor.issue()));
+                for (var row : descriptor.references()) {
+                    out.println("  " + safe(row.kind()) + " " + safe(row.location()));
+                    if (row.groupId() != null)
+                        out.println("    " + safe(row.groupId()) + ":" + safe(row.artifactId())
+                                + ":" + safe(row.declaredVersion()) + " [scope: " + safe(row.declaredScope()) + "]");
+                    out.println("    " + safe(row.guidance()));
+                }
+            }
+            out.println("No dependency resolution, archive changes, migration approval or runtime certification.");
+            return;
+        }
+        out.print("{\"schemaVersion\":1,\"command\":\"pom-review\",\"needsReview\":true,\"complete\":"
+                + review.complete() + ",\"inputSha256\":" + quote(review.inputSha256())
+                + ",\"archiveBlockers\":" + array(review.archiveBlockers()) + ",\"descriptors\":[");
+        boolean first = true;
+        for (var descriptor : review.descriptors()) {
+            if (!first) out.print(",");
+            first = false;
+            out.print("{\"entry\":" + quote(descriptor.entry()) + ",\"inspected\":" + descriptor.inspected()
+                    + ",\"mappedLegacyText\":" + descriptor.mappedLegacyText()
+                    + ",\"issue\":" + nullableQuote(descriptor.issue()) + ",\"references\":[");
+            boolean firstRow = true;
+            for (var row : descriptor.references()) {
+                if (!firstRow) out.print(",");
+                firstRow = false;
+                out.print("{\"location\":" + quote(row.location()) + ",\"kind\":" + quote(row.kind())
+                        + ",\"groupId\":" + nullableQuote(row.groupId()) + ",\"artifactId\":" + nullableQuote(row.artifactId())
+                        + ",\"declaredVersion\":" + nullableQuote(row.declaredVersion())
+                        + ",\"declaredScope\":" + nullableQuote(row.declaredScope())
+                        + ",\"guidance\":" + quote(row.guidance()) + "}");
+            }
+            out.print("]}");
+        }
+        out.println("]}");
+    }
+
+    private static String nullableQuote(String value) { return value == null ? "null" : quote(value); }
 
     private static void printPlan(PrintStream out, MigrationPlan plan, boolean json) {
         if (!json) {

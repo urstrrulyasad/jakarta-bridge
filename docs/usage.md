@@ -30,6 +30,7 @@ The integration fixture in bridge-integration-tests also exercises a legacy `@ja
 | Maven | transform | jakartaBridge.input, jakartaBridge.output | New JAR, logged hashes |
 | Maven | verify | jakartaBridge.input; project dependencies | Failed Maven goal if missing/ambiguous Jakarta linkage |
 | CLI | scan/transform/verify | Positional arguments | Text report and status code |
+| CLI | [pom-review](cli-pom-review.md) | Original JAR | Read-only embedded POM declaration review and preserved scan blockers |
 
 ## Troubleshooting
 - **Artifact not found:** Check the verified public Maven repository declaration in README or execute `mvn clean install` in its own repository first. The artifact is not hosted on Maven Central.
