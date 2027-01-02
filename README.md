@@ -209,6 +209,7 @@ flowchart LR
 
 ## Documentation
 - [Migration walkthrough and troubleshooting](docs/usage.md)
+- [Verify framework callbacks and diagnose missing implementations](docs/callback-compatibility.md)
 - [Security model and responsible disclosure](SECURITY.md)
 - [Test evidence and limits](docs/test-results.md)
 - [Contributing](CONTRIBUTING.md)

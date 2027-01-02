@@ -5,6 +5,7 @@ import org.objectweb.asm.commons.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.jar.JarFile;
 import java.util.zip.*;
 
 /** Static Jakarta type, member and service-provider checks, not a JVM verifier or behavioral test. */
@@ -33,6 +34,7 @@ public final class LinkageVerifier {
         Set<Member> members = new HashSet<>();
         Set<Provider> providers = new HashSet<>();
         Set<Supertype> supertypes = new HashSet<>();
+        Map<String,Set<String>> children = new HashMap<>();
         var entries = Archive.read(migrated);
         if (!preflight.sha256().equals(JakartaBridge.sha256(migrated)))
             throw new IOException("Input changed during linkage scan");
@@ -50,11 +52,16 @@ public final class LinkageVerifier {
             }
             if (!entry.name().endsWith(".class")) continue;
             try {
+                requireRuntimeVersion(entry.data(), entry.name().substring(0, entry.name().length() - 6));
                 ClassReader reader = new ClassReader(entry.data());
                 String caller = reader.getClassName();
                 // A non-null delegate ensures ASM visits nested annotations and record components.
                 ClassVisitor visitor = new ClassVisitor(Opcodes.ASM9, new ClassWriter(0)) {
                     @Override public void visit(int v, int a, String n, String sig, String parent, String[] interfaces) {
+                        if (parent != null && !parent.equals("java/lang/Object"))
+                            children.computeIfAbsent(parent, k -> new HashSet<>()).add(caller);
+                        if (interfaces != null) for (String iface : interfaces)
+                            children.computeIfAbsent(iface, k -> new HashSet<>()).add(caller);
                         if (parent != null && parent.startsWith("jakarta/"))
                             supertypes.add(new Supertype(caller, parent, false));
                         if (interfaces != null) for (String iface : interfaces)
@@ -110,6 +117,8 @@ public final class LinkageVerifier {
                         return super.mapValue(v);
                     }
                 }), 0);
+            } catch (UnsupportedBytecode e) {
+                missing.add(e.getMessage());
             } catch (RuntimeException e) { throw new IOException("Invalid class: " + entry.name(), e); }
         }
         try (Index index = new Index(migrated, classpath)) {
@@ -124,10 +133,142 @@ public final class LinkageVerifier {
             }
             for (Member member : members) checkMember(index, member, missing);
             for (Provider provider : providers) checkProvider(index, provider, missing);
+            checkCallbacks(index, supertypes, providers, children, missing);
+        } catch (UnsupportedBytecode e) {
+            // An incompatible dependency cannot reliably supply members or callbacks.
+            missing.add(e.getMessage());
         }
         if (!preflight.sha256().equals(JakartaBridge.sha256(migrated)))
             throw new IOException("Input changed during linkage verification");
         return new Findings(missing);
+    }
+
+    private static final class UnsupportedBytecode extends IOException {
+        UnsupportedBytecode(String message) { super(message); }
+    }
+
+    // ASM can parse newer bytecode than this VM can link. Check the actual
+    // running JVM, not the ASM release or the configured multi-release JAR view.
+    private static void requireRuntimeVersion(byte[] bytes, String name) throws IOException {
+        if (bytes.length < 8) throw new IOException("Truncated class: " + name);
+        var header = java.nio.ByteBuffer.wrap(bytes);
+        if (header.getInt() != 0xCAFEBABE) throw new IOException("Invalid class header: " + name);
+        int minor = Short.toUnsignedInt(header.getShort());
+        int major = Short.toUnsignedInt(header.getShort());
+        int feature = Runtime.version().feature();
+        if (major < 45 || major > feature + 44 || (major >= 56 && minor != 0)) {
+            String reason = major >= 56 && minor == 65535 ? "Preview bytecode not supported" :
+                    "Unsupported class file version";
+            throw new UnsupportedBytecode(reason + ": " + name + " (" + major + "." + minor
+                    + ", verification Java " + feature + ")");
+        }
+    }
+
+    // A container invokes callbacks that may never appear at a call site inside the JAR.
+    // Restrict checks to implementations linked to a Jakarta supertype, their in-JAR
+    // descendants and Jakarta service providers. Never instantiate the supplied types.
+    private static void checkCallbacks(Index index, Set<Supertype> links, Set<Provider> providers,
+                                       Map<String,Set<String>> children, Set<String> missing) throws IOException {
+        var pending = new ArrayDeque<String>();
+        for (Supertype link : links) pending.add(link.caller);
+        for (Provider provider : providers) pending.add(provider.implementation);
+        Set<String> seen = new HashSet<>();
+        int budget = 2_000_000;
+        while (!pending.isEmpty()) {
+            String name = pending.removeFirst();
+            if (!seen.add(name)) continue;
+            pending.addAll(children.getOrDefault(name, Set.of()));
+            Header type = index.find(name);
+            if (type == null || (type.access & (Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT)) != 0) continue;
+
+            // A class declaration takes precedence over defaults, even if abstract.
+            Map<String,Integer> methods = new HashMap<>();
+            var contracts = new ArrayDeque<String>();
+            Set<String> hierarchy = new HashSet<>();
+            for (String current = name; current != null; ) {
+                if (!hierarchy.add(current) || hierarchy.size() > 128)
+                    throw new IOException("Invalid or excessive callback hierarchy");
+                Header h = index.find(current);
+                if (h == null) {
+                    if (current.startsWith("jakarta/")) missing.add("Missing Jakarta class: " + current);
+                    break;
+                }
+                for (var member : h.methods.entrySet()) {
+                    if (--budget < 0) throw new IOException("Callback inspection budget exceeded");
+                    int access = member.getValue();
+                    if ((access & Opcodes.ACC_PRIVATE) != 0) continue;
+                    String key = member.getKey();
+                    methods.putIfAbsent(key, access);
+                    // Walking from the concrete class upwards means that methods
+                    // already contains the closest non-private declaration. A
+                    // default interface body cannot implement an abstract class method.
+                    if (current.startsWith("jakarta/")
+                            && (access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) == Opcodes.ACC_ABSTRACT
+                            && (access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) != 0) {
+                        int implementation = methods.get(key);
+                        int visible = (access & Opcodes.ACC_PUBLIC) != 0 ? Opcodes.ACC_PUBLIC
+                                : Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED;
+                        if ((implementation & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) != 0
+                                || (implementation & visible) == 0) {
+                            missing.add("Unresolved Jakarta superclass callback: " + name + " -> " + current
+                                    + "." + key.replace("\0", ""));
+                            if (missing.size() > Archive.MAX_ENTRIES) throw new IOException("Too many callback findings");
+                        }
+                    }
+                }
+                Collections.addAll(contracts, h.interfaces);
+                current = h.parent;
+            }
+            Map<String,List<Declaration>> candidates = new HashMap<>();
+            Map<String,String> required = new TreeMap<>();
+            while (!contracts.isEmpty()) {
+                String owner = contracts.removeFirst();
+                if (!hierarchy.add(owner)) continue;
+                if (hierarchy.size() > 128) throw new IOException("Excessive callback hierarchy");
+                Header h = index.find(owner);
+                if (h == null || !h.isInterface()) {
+                    if (owner.startsWith("jakarta/")) missing.add("Missing Jakarta interface: " + owner);
+                    continue;
+                }
+                Collections.addAll(contracts, h.interfaces);
+                for (var member : h.methods.entrySet()) {
+                    if (--budget < 0) throw new IOException("Callback inspection budget exceeded");
+                    int access = member.getValue();
+                    if ((access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC)) != Opcodes.ACC_PUBLIC) continue;
+                    String key = member.getKey();
+                    candidates.computeIfAbsent(key, k -> new ArrayList<>()).add(new Declaration(owner, access));
+                    if (owner.startsWith("jakarta/")) required.putIfAbsent(key, owner);
+                }
+            }
+            for (var callback : required.entrySet()) {
+                String key = callback.getKey();
+                Integer flags = methods.get(key);
+                if (flags != null) {
+                    if ((flags & (Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) == Opcodes.ACC_PUBLIC)
+                        continue;
+                } else {
+                    // A more-specific redeclaration can mask a default, including by
+                    // making it abstract. Two unrelated defaults are ambiguous.
+                    int defaults = 0;
+                    for (Declaration d : candidates.get(key)) {
+                        if ((d.access & Opcodes.ACC_ABSTRACT) != 0) continue;
+                        boolean masked = false;
+                        for (Declaration other : candidates.get(key)) {
+                            if (--budget < 0) throw new IOException("Callback inspection budget exceeded");
+                            if (other != d && subtype(index, other.owner, d.owner, new HashSet<>())) {
+                                masked = true;
+                                break;
+                            }
+                        }
+                        if (!masked) defaults++;
+                    }
+                    if (defaults == 1) continue;
+                }
+                missing.add("Unresolved Jakarta callback: " + name + " -> " + callback.getValue()
+                        + "." + key.replace("\0", ""));
+                if (missing.size() > Archive.MAX_ENTRIES) throw new IOException("Too many callback findings");
+            }
+        }
     }
 
     private static boolean samePackage(String a, String b) {
@@ -224,8 +365,26 @@ public final class LinkageVerifier {
                 var paths = new ArrayList<Path>(); paths.add(input); paths.addAll(cp);
                 for (Path p : paths) {
                     if (!Files.isRegularFile(p) || Files.size(p) > Archive.MAX_TOTAL) throw new IOException("Invalid classpath JAR: " + p);
-                    ZipFile zip = new ZipFile(p.toFile()); jars.add(zip);
+                    // A plain ZipFile always returns the root entry, even when the target JVM
+                    // would load a different interface or superclass from META-INF/versions.
+                    JarFile zip = new JarFile(p.toFile(), true, ZipFile.OPEN_READ, JarFile.runtimeVersion());
+                    jars.add(zip);
                     if (zip.size() > Archive.MAX_ENTRIES) throw new IOException("Classpath entry limit");
+                    // Check physical metadata before the first version-aware lookup. Never
+                    // interpret Class-Path, create a URLClassLoader, or extract any entries.
+                    long metadata = 0;
+                    for (var entries = zip.entries(); entries.hasMoreElements();) {
+                        var e = entries.nextElement();
+                        String path = e.getName();
+                        if (!path.regionMatches(true,0,"META-INF/",0,9) || path.indexOf('/',9) >= 0) continue;
+                        String leaf = path.substring(9).toUpperCase(Locale.ROOT);
+                        if (leaf.equals("MANIFEST.MF") || leaf.endsWith(".SF") || leaf.endsWith(".RSA")
+                                || leaf.endsWith(".DSA") || leaf.endsWith(".EC") || leaf.startsWith("SIG-")) {
+                            if (e.getSize() < 0 || e.getSize() > Archive.MAX_ENTRY
+                                    || (metadata += e.getSize()) > Archive.MAX_ENTRY)
+                                throw new IOException("Classpath metadata limit");
+                        }
+                    }
                 }
             } catch(IOException | RuntimeException e) { close(); throw e; }
         }
@@ -252,6 +411,7 @@ public final class LinkageVerifier {
         private Header parse(InputStream in, String name) throws IOException {
             byte[] b = in.readNBytes(Archive.MAX_ENTRY + 1);
             if (b.length > Archive.MAX_ENTRY) throw new IOException("Oversized class");
+            requireRuntimeVersion(b, name);
             try {
                 ClassReader r = new ClassReader(b);
                 if (!r.getClassName().equals(name)) throw new IOException("Classpath name mismatch: " + name);

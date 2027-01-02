@@ -39,6 +39,10 @@ class MainTest {
         assertTrue(bytes.toString().contains("\"changedClasses\":1"));
         assertEquals(2,cli("migrate",input,out.toString(),"--json"));
         assertFalse(Files.exists(out));
+        assertTrue(bytes.toString().contains("\"error\":\"linkage_failed\""));
+        assertTrue(bytes.toString().contains("\"linkagePassed\":false"));
+        assertTrue(bytes.toString().contains("Missing Jakarta class: jakarta/servlet/ServletRequest"));
+        assertFalse(bytes.toString().contains("outputSha256"));
         assertFalse(bytes.toString().contains(input));
         assertEquals(0,cli("migrate",input,out.toString(),api,"--json"));
         assertTrue(bytes.toString().contains("\"linkagePassed\":true"));

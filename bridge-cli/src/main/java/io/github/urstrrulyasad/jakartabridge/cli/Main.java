@@ -73,6 +73,17 @@ public final class Main {
                 }
                 default -> usage(err);
             };
+        } catch (JakartaBridge.TransformationBlocked failure) {
+            if (json) out.println("{\"schemaVersion\":1,\"command\":" + quote(args[0])
+                    + ",\"error\":\"transformation_blocked\",\"inputSha256\":" + quote(failure.inputSha256())
+                    + ",\"eligible\":false,\"blockers\":" + array(failure.blockers()) + ",\"linkagePassed\":null}");
+            else err.println("JakartaBridge: " + safe(failure.getMessage()));
+            return 2;
+        } catch (JakartaBridge.LinkageFailure failure) {
+            if (json) out.println("{\"schemaVersion\":1,\"command\":\"migrate\",\"error\":\"linkage_failed\","
+                    + "\"linkagePassed\":false,\"missing\":" + array(failure.missing()) + "}");
+            else err.println("JakartaBridge: " + safe(failure.getMessage()));
+            return 2;
         } catch (Exception e) {
             if (json) out.println("{\"schemaVersion\":1,\"error\":\"operation_failed\"}");
             else err.println("JakartaBridge: " + safe(String.valueOf(e.getMessage())));
