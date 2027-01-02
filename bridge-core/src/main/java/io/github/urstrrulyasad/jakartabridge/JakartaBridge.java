@@ -251,6 +251,11 @@ public final class JakartaBridge {
                         @Override public String mapPackageName(String n) { return map(n); }
                         @Override public Object mapValue(Object value) {
                             if (value instanceof String s && NamespaceRules.containsLegacy(s)) {
+                                String attribute = NamespaceRules.servletAttribute(s);
+                                if (!attribute.equals(s)) {
+                                    local.add("Servlet attribute: " + s + " -> " + attribute);
+                                    return attribute;
+                                }
                                 String internal = NamespaceRules.reflectiveType(s);
                                 if (internal != null && !map(internal).equals(internal))
                                     return s.replaceFirst("javax", "jakarta");
