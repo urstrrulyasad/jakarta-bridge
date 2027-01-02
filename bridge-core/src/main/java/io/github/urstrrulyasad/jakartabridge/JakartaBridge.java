@@ -185,35 +185,14 @@ public final class JakartaBridge {
                            Collection<String> inventory) throws IOException {
         Set<String> mappings = new TreeSet<>(), names = new HashSet<>(), blockers = new TreeSet<>();
         int classes = 0, changed = 0; long outputBytes=0;
+        Set<String> mappedPackages = new HashSet<>();
+        int manifests = 0;
+        boolean signedArchive = source.stream().anyMatch(e -> isSignature(e.name().toUpperCase(Locale.ROOT)));
         for (var entry : source) {
             String name = entry.name(), upper = name.toUpperCase(Locale.ROOT);
             byte[] data = entry.data();
-            if (upper.startsWith("META-INF/") && (upper.endsWith(".SF") || upper.endsWith(".RSA") ||
-                upper.endsWith(".DSA") || upper.endsWith(".EC") || upper.startsWith("META-INF/SIG-")))
-                blockers.add("Signed JAR: " + name);
-            if (upper.equals("META-INF/MANIFEST.MF")) {
-                try {
-                    Manifest manifest = new Manifest(new ByteArrayInputStream(data));
-                    if ("true".equalsIgnoreCase(manifest.getMainAttributes().getValue("Multi-Release")))
-                        blockers.add("Multi-release JAR needs manual review");
-                    var sections = new ArrayList<Attributes>(manifest.getEntries().values());
-                    sections.add(manifest.getMainAttributes());
-                    for (var attributes : sections)
-                        for (Object key : attributes.keySet())
-                            if (key.toString().toLowerCase(Locale.ROOT).contains("digest") ||
-                                key.toString().equalsIgnoreCase("Signature-Version"))
-                                blockers.add("Signed manifest");
-                    for (var attributes : sections)
-                        for (Object value : attributes.values())
-                            if (NamespaceRules.containsLegacy(value.toString()))
-                                blockers.add("Legacy reference in manifest");
-                    // Diagnose versioned imports without changing metadata, admissibility,
-                    // version constraints, or the requirement for explicit manual review.
-                    if (sections.stream().flatMap(a -> a.values().stream())
-                            .anyMatch(v -> NamespaceRules.containsLegacy(v.toString())))
-                        OsgiImportReview.explain(manifest.getMainAttributes().getValue("Import-Package"), blockers);
-                } catch (IOException e) { blockers.add("Malformed manifest"); }
-            }
+            if (isSignature(upper)) blockers.add("Signed JAR: " + name);
+            if (upper.equals("META-INF/MANIFEST.MF")) manifests++;
             if (upper.endsWith(".JAR") || upper.endsWith(".WAR") || upper.endsWith(".ZIP") ||
                 upper.equals("META-INF/INDEX.LIST") || upper.startsWith("META-INF/VERSIONS/") ||
                 name.equals("module-info.class") || upper.startsWith("BOOT-INF/") || upper.startsWith("WEB-INF/"))
@@ -251,10 +230,21 @@ public final class JakartaBridge {
                     var remapper = new ClassRemapper(output, new Remapper(Opcodes.ASM9) {
                         @Override public String map(String internalName) {
                             String mapped = NamespaceRules.internalName(internalName);
-                            if (!mapped.equals(internalName)) local.add(internalName + " -> " + mapped);
+                            if (!mapped.equals(internalName)) {
+                                local.add(internalName + " -> " + mapped);
+                                int slash = internalName.lastIndexOf('/');
+                                if (slash > 0) {
+                                    String pkg = internalName.substring(0, slash).replace('/', '.');
+                                    if (NamespaceRules.validBinaryName(pkg)) mappedPackages.add(pkg);
+                                }
+                            }
                             return mapped;
                         }
-                        @Override public String mapPackageName(String n) { return map(n); }
+                        @Override public String mapPackageName(String n) {
+                            String mapped = NamespaceRules.internalName(n);
+                            if (!mapped.equals(n)) local.add(n + " -> " + mapped);
+                            return mapped;
+                        }
                         @Override public Object mapValue(Object value) {
                             if (value instanceof String s && NamespaceRules.containsLegacy(s)) {
                                 String attribute = NamespaceRules.servletAttribute(s);
@@ -279,8 +269,13 @@ public final class JakartaBridge {
                                     return message;
                                 }
                                 String internal = NamespaceRules.reflectiveType(s);
-                                if (internal != null && !map(internal).equals(internal))
-                                    return s.replaceFirst("javax", "jakarta");
+                                if (internal != null) {
+                                    String mapped = NamespaceRules.internalName(internal);
+                                    if (!mapped.equals(internal)) {
+                                        local.add(internal + " -> " + mapped);
+                                        return s.replaceFirst("javax", "jakarta");
+                                    }
+                                }
                                 blockers.add("Ambiguous reflective/string reference in " + reader.getClassName());
                             }
                             return super.mapValue(value);
@@ -351,7 +346,7 @@ public final class JakartaBridge {
                 } catch (IllegalArgumentException unsupported) {
                     blockers.add("Unmapped resource reference: " + name);
                 }
-            } else if (hasLegacyResource(data)) {
+            } else if (!upper.equals("META-INF/MANIFEST.MF") && hasLegacyResource(data)) {
                 blockers.add("Unmapped resource reference: " + name);
             }
             Archive.validateName(name);
@@ -360,11 +355,73 @@ public final class JakartaBridge {
                 throw new IOException("Transformed archive size limit exceeded");
             result.add(new Archive.Entry(name, data));
         }
+        if (manifests > 1) blockers.add("Multiple manifest entries");
+        // This pass is independent of ZIP ordering: a package import is migrated
+        // only with evidence from actual structural references, not string matches.
+        for (int i = 0; i < result.size(); i++) {
+            Archive.Entry entry = result.get(i);
+            if (!entry.name().equalsIgnoreCase("META-INF/MANIFEST.MF")) continue;
+            byte[] data = reviewManifest(entry, mappedPackages, mappings, blockers,
+                    !signedArchive && manifests == 1 && entry.name().equals("META-INF/MANIFEST.MF"));
+            if ((outputBytes += data.length - entry.data().length) > Archive.MAX_TOTAL
+                    || data.length > Archive.MAX_ENTRY) throw new IOException("Transformed archive size limit exceeded");
+            result.set(i, new Archive.Entry(entry.name(), data));
+        }
         return new Result(new Report(checksum, classes, changed, mappings, new ArrayList<>(blockers)), result);
     }
 
+    private static boolean isSignature(String upper) {
+        return upper.startsWith("META-INF/") && (upper.endsWith(".SF") || upper.endsWith(".RSA") ||
+                upper.endsWith(".DSA") || upper.endsWith(".EC") || upper.startsWith("META-INF/SIG-"));
+    }
+
+    private static byte[] reviewManifest(Archive.Entry entry, Set<String> mappedPackages,
+            Set<String> mappings, Set<String> blockers, boolean allowRewrite) {
+        byte[] data = entry.data();
+        try {
+            Manifest manifest = new Manifest(new ByteArrayInputStream(data));
+            if ("true".equalsIgnoreCase(manifest.getMainAttributes().getValue("Multi-Release"))) {
+                blockers.add("Multi-release JAR needs manual review");
+                allowRewrite = false;
+            }
+            var sections = new ArrayList<Attributes>(manifest.getEntries().values());
+            sections.add(manifest.getMainAttributes());
+            for (var attributes : sections)
+                for (Object key : attributes.keySet())
+                    if (key.toString().toLowerCase(Locale.ROOT).contains("digest") ||
+                            key.toString().equalsIgnoreCase("Signature-Version")) {
+                        blockers.add("Signed manifest");
+                        allowRewrite = false;
+                    }
+            boolean legacy = sections.stream().flatMap(a -> a.values().stream())
+                    .anyMatch(v -> legacyResourceText(v.toString()));
+            if (legacy && allowRewrite) {
+                try {
+                    byte[] candidate = OsgiManifestMigration.rewrite(data, manifest, mappedPackages, mappings);
+                    if (candidate != data) {
+                        data = candidate;
+                        legacy = false; // rewrite verifies every parsed header against expected values.
+                    }
+                } catch (IOException | IllegalArgumentException unsupported) {
+                    // Preserve the complete input and the existing blocker/diagnostics.
+                }
+            }
+            if (legacy) {
+                blockers.add("Legacy reference in manifest");
+                OsgiImportReview.explain(manifest.getMainAttributes().getValue("Import-Package"), blockers);
+            }
+        } catch (IOException | IllegalArgumentException malformed) {
+            blockers.add("Malformed manifest");
+        }
+        if (hasLegacyResource(data)) blockers.add("Unmapped resource reference: " + entry.name());
+        return data;
+    }
+
     private static boolean hasLegacyResource(byte[] bytes) {
-        String content=new String(bytes,StandardCharsets.ISO_8859_1);
+        return legacyResourceText(new String(bytes,StandardCharsets.ISO_8859_1));
+    }
+
+    static boolean legacyResourceText(String content) {
         return NamespaceRules.containsLegacy(content) || content.contains("xmlns.jcp.org/xml/ns/javaee") ||
             content.contains("java.sun.com/xml/ns/javaee") || content.contains("java.sun.com/xml/ns/j2ee") ||
             content.contains("xmlns.jcp.org/xml/ns/persistence") || content.contains("java.sun.com/xml/ns/persistence");

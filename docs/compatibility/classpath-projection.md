@@ -1,17 +1,19 @@
 # Experimental classpath-only projection regression
 
 The original **Commons FileUpload 1.5** and **Commons Email 1.5** archives
-remain blocked in the primary matrix. They contain OSGi imports and embedded
-Maven descriptors for legacy dependencies. Modifying or discarding arbitrary
-manifest or publication metadata is not a supported migration operation.
+remain blocked in the primary matrix due to their authentic embedded Maven
+descriptors for legacy dependencies. Their exact unversioned OSGi package
+imports are now recognized by the bounded manifest migration rule; arbitrary
+manifest or publication metadata still cannot be modified or discarded.
 
 The developer-only regression tests a narrower hypothesis: if distribution
 metadata is excluded **only in an ephemeral diagnostic projection of these
 two exact, SHA-256-pinned fixtures**, are their classes and unchanged
 classpath resources structurally convertible against explicitly chosen APIs?
 
-The test runs the ordinary CLI on each original and requires both scan
-blockers and transformation refusal without an output. Only the pinned test
+The test runs the ordinary CLI on each original and requires the exact
+remaining POM blocker, exact recognized manifest mappings (four for Email,
+two for FileUpload), and transformation refusal without an output. Only the pinned test
 fixtures are projected, with all excluded manifest and Maven descriptor
 digests recorded in the report; original metadata remains unchanged in the
 source archive. All class entries, LICENSE and NOTICE and Email MIME data
