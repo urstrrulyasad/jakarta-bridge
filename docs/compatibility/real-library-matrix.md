@@ -352,3 +352,40 @@ static linkage with both pinned EE 10 and EE 11 API sets. The
 missing-target negative control fails. No primary target dependency is
 changed, no genuine linkage check is suppressed, and no runtime behavior
 or application support is certified.
+
+### Minimal Servlet web-fragment descriptors
+
+The source bridge supports the exact namespace-qualified Servlet 3.0
+descriptor header at `META-INF/web-fragment.xml` with explicit
+`metadata-complete="true"`, a single fragment name, and optionally an
+empty distributable element. It updates the root namespace, schema location
+and descriptor version to the official
+[Jakarta Servlet 5.0 web-fragment schema](https://jakarta.ee/xml/ns/jakartaee/web-fragment_5_0.xsd).
+The explicit metadata-complete policy, original UTF-8 or ISO-8859-1 encoding
+and all bytes outside the root opening tag are preserved. No ordering,
+servlet, listener, security, or other unproved descriptor contents are
+converted or removed.
+
+The exact resource path also fails closed for oversized, malformed,
+unparseable, unknown-namespace or unsupported-encoding documents, including
+those that hide legacy references using XML character references. Valid
+modern XML with no decoded legacy references is left unchanged; this is
+not full validation of arbitrary modern descriptor schemas. The same
+hardened parser prohibits DTDs, external entities and schema retrieval.
+
+Both original Spring Web 5.3.39 and 3.2.18.RELEASE fragment bytes validated
+offline against the Servlet 3.0 XSD supplied in the Apache
+`org.apache.tomcat:tomcat-servlet-api:7.0.109` artifact
+(SHA-256 `786543ffbba965bf60d4a3aadf185f2b357371935c7e042a567c0901bfd53b63`).
+The implementation's actual rewritten descriptor bytes for both inputs
+validated against the official Jakarta Servlet 5.0 XSD with local schema
+dependencies and no network resolution. The original body and
+ISO-8859-1 declaration were byte-identical.
+
+The actual source CLI scans now recognize both web-fragment migrations
+while retaining the unrelated ambiguous JaxWsPortClientInterceptor custom
+exception blocker. Spring Web 5.3.39 still has 187 changed classes and
+3.2.18.RELEASE has 148; raw archive transformation still refuses both
+inputs and produces no output. Thus primary and supplemental matrix
+outcomes remain unchanged. The descriptor-level evidence is not a runtime
+or full-archive compatibility claim.
