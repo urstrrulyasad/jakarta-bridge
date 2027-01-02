@@ -86,7 +86,7 @@ class PlatformMatrixTest(unittest.TestCase):
         for entry in [data["ee10"], data["ee11Aggregator"], *data["ee11Components"]]:
             self.assertRegex(entry["sha256"], "^[a-f0-9]{64}$")
 
-    def test_all_six_spring_cases_have_exact_outcome_and_negative_pins(self):
+    def test_all_seven_spring_cases_have_exact_outcome_and_negative_pins(self):
         manifest = json.loads(PLATFORMS.read_text(encoding="utf-8"))
         expected = (
             "org.springframework:spring-webmvc:5.3.39",
@@ -95,6 +95,7 @@ class PlatformMatrixTest(unittest.TestCase):
             "org.springframework:spring-context:3.2.18.RELEASE",
             "org.springframework:spring-orm:5.3.39",
             "org.springframework:spring-orm:3.2.18.RELEASE",
+            "org.springframework:spring-tx:5.3.39",
         )
         self.assertEqual(expected, CASES)
         self.assertEqual(list(expected), [case["coordinate"] for case in manifest["cases"]])

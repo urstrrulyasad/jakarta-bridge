@@ -6,6 +6,7 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.TypeInsnNode;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -43,13 +44,21 @@ final class LogDiagnosticNames {
         ClassNode node = new ClassNode(Opcodes.ASM9);
         reader.accept(node, 0);
         Set<String> independentlyReferenced = new HashSet<>();
+        Set<String> exceptionTypes = new HashSet<>();
         for (var method : node.methods) for (var insn : method.instructions) {
+            // A CHECKCAST/INSTANCEOF is independently remapped and checked as
+            // a real type reference. Extend only the exception-message proof.
+            if (insn instanceof TypeInsnNode typed && (typed.getOpcode() == Opcodes.CHECKCAST
+                    || typed.getOpcode() == Opcodes.INSTANCEOF)
+                    && !NamespaceRules.internalName(typed.desc).equals(typed.desc))
+                exceptionTypes.add(typed.desc);
             if (!(insn instanceof LdcInsnNode ldc)) continue;
             String type = ldc.cst instanceof String s ? NamespaceRules.reflectiveType(s)
                     : ldc.cst instanceof Type t && t.getSort() == Type.OBJECT ? t.getInternalName() : null;
             if (type != null && !NamespaceRules.internalName(type).equals(type))
                 independentlyReferenced.add(type);
         }
+        exceptionTypes.addAll(independentlyReferenced);
         boolean changed = false;
         for (var method : node.methods) for (var insn : method.instructions) {
             if (!(insn instanceof LdcInsnNode ldc) || !(ldc.cst instanceof String value)
@@ -61,7 +70,7 @@ final class LogDiagnosticNames {
             boolean throwing = !logging && value.contains("[javax.") && ExceptionDiagnosticNames.isDirectThrow(ldc);
             if (!logging && !throwing) continue;
             Set<String> local = new HashSet<>();
-            String replacement = rewriteMessage(value, independentlyReferenced, local,
+            String replacement = rewriteMessage(value, logging ? independentlyReferenced : exceptionTypes, local,
                     logging ? QUOTED : BRACKETED,
                     logging ? "'" : "[", logging ? "'" : "]",
                     logging ? "Quoted logging type name: " : "Bracketed exception type name: ");
