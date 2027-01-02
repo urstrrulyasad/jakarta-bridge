@@ -196,3 +196,14 @@ code,.mono {font-family:var(--mono);font-size:.85rem}
 @media(max-width:520px){
   .comparison-targets {grid-template-columns:minmax(0,1fr)}
 }
+
+.pom-review {margin:16px 0;padding:16px;overflow-wrap:anywhere;min-width:0}
+.pom-review summary {cursor:pointer;font-weight:600}
+.pom-review input {max-width:100%;margin-block:8px}
+.pom-review .btn {margin-block:4px}
+.pom-review .pom-preview > .sub {margin-block:10px}
+.pom-descriptor {padding:16px 0;border-top:1px solid var(--line);min-width:0}
+.pom-entry {font: .87rem/1.5 var(--mono);margin-block:8px}
+.pom-descriptor .findings {padding-block:12px}
+.pom-descriptor .findings li p {margin-top:4px}
+.pom-warning {color:var(--warn);font-weight:600;margin-block:6px}

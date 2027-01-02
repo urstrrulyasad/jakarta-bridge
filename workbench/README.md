@@ -83,3 +83,35 @@ stored in browser storage, or reverified; clear it or sign out to discard
 it. A reported static pass is not linkage evidence independently verified
 by the workbench, a preferred target, migration approval or runtime
 certification. Imported findings may contain private names.
+
+### Review embedded Maven POM findings
+
+When the local source CLI reports an embedded POM blocker, capture its
+read-only receipt:
+
+```sh
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar pom-review input.jar --json > pom-review.json
+```
+
+A valid receipt exits 1 (manual review still required); an incomplete
+inspection may exit 2. Sign in as operator and open **Review embedded Maven
+POM findings**. The local preview groups declared provided/test scopes,
+other declared dependencies, managed and plugin declarations, exclusions,
+and legacy-looking metadata. It identifies ambiguous/unresolved coordinates
+and shows the declared version/scope, never an inferred effective Maven model.
+Archive blockers are still in force. Test-only declarations do not prove
+production linkage; exclusions must be reviewed against the intended graph.
+
+Only a bounded schema v1 receipt is supported (UTF-8, 2 MiB, 32 descriptors,
+512 references, 4096 blockers). The preview rejects inconsistent flags,
+unsupported guidance, malformed references and duplicate object keys. Up to
+100 references across descriptors and 100 sanitized blockers are displayed;
+counts include omitted entries. No receipt digest, filename, undisplayed
+reference or raw XML is retained in preview state. The viewer never runs a
+Maven build, submits a file, saves to history, resolves dependencies, or
+reverifies the receipt. Clear the preview or sign out to discard it. Import
+only a receipt you generated using a trusted local source CLI; reported
+parsing completeness is not migration approval or runtime certification.
+
+See [the CLI POM review guide](../docs/cli-pom-review.md) for the pinned
+real-library examples and a reproducible offline acceptance check.
