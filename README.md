@@ -12,14 +12,14 @@ Upgrading Spring Boot should not mean waiting indefinitely for an abandoned util
 - Conservative handling of annotations, descriptors, signatures, bytecode instructions, method handles, service descriptors and exact reflective class-name strings through ASM.
 - No execution or extraction of input JARs, no writes to the original artifact or automatic changes to your dependency graph.
 
-## Development branch: verified migration
+## Source candidate 0.2.0 (unpublished): verified migration
 
 The published **0.1.0** binaries do **not** include the following commands.
 Build this checkout locally first. Use a dedicated Maven local repository to
 keep development artifacts separate from the published preview.
 
     mvn -Dmaven.repo.local="$PWD/.local-m2" clean install
-    java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar migrate legacy.jar migrated.jar target-api.jar --json
+    java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar migrate legacy.jar migrated.jar target-api.jar --json
 
 The CLI also accepts a trailing --json for scan, transform and verify.
 Reports use schemaVersion 1. A scan or raw transformation is not a linkage
@@ -35,7 +35,7 @@ For a Maven consumer whose dependencies include the target APIs, run this
 from its project directory using the same absolute local repository path:
 
     mvn -Dmaven.repo.local=/absolute/path/to/.local-m2 \
-      io.github.urstrrulyasad.jakartabridge:bridge-maven-plugin:0.1.0:migrate \
+      io.github.urstrrulyasad.jakartabridge:bridge-maven-plugin:0.2.0:migrate \
       -DjakartaBridge.input=legacy.jar -DjakartaBridge.output=migrated.jar
 
 The plugin uses compile and runtime dependencies (including provided APIs)
@@ -44,7 +44,7 @@ For Gradle, see the [included build and offline example](bridge-gradle-plugin/RE
 
 ### Plan and recover a migration
 
-    java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar plan app.jar utils.jar --json
+    java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar plan app.jar utils.jar --json
 
 Pass an ordered list of 1–256 already-resolved JARs. The read-only plan maps
 each one-based input position to its SHA-256, classes, mappings, blockers and
@@ -100,10 +100,10 @@ git clone https://github.com/urstrrulyasad/jakarta-bridge.git
 cd jakarta-bridge
 mvn clean install
 ```
-The source is public and free under the [Apache 2.0 license](LICENSE). The build installs artifacts in your local Maven repository. No additional repository declaration is required for a local source install.
+This installs the unpublished **0.2.0** source candidate, not the released 0.1.0 preview. The source is public and free under the [Apache 2.0 license](LICENSE). The build installs artifacts in your local Maven repository. No additional repository declaration is required for a local source install.
 
 ### Option A — single Maven dependency (Java API)
-After adding the public repository (or installing locally), add just this dependency:
+For the published preview, add the public repository and the dependency below. To use locally built candidate features (including the migration example), change the version to 0.2.0 after installing this source checkout.
 
 ```xml
 <dependency>
@@ -138,6 +138,7 @@ System.out.println(result.outputSha256());
 Use real paths to the API JARs from your target application's exact dependency set. Do this in build tooling, not during HTTP request processing or application startup. Replace the legacy dependency with the reviewed, transformed artifact as described below.
 
 ### Option B — Maven build plugin
+Use 0.1.0 for the published preview, or change the POM and fully qualified goals to 0.2.0 after installing the source candidate.
 For applications that need to inspect their dependency graph or transform an artifact before packaging, use the optional plugin rather than a runtime library. If using the public repository, add the same repository URL/id under `<pluginRepositories><pluginRepository>...</pluginRepository></pluginRepositories>` for Maven plugin resolution.
 
 ```xml
@@ -173,7 +174,7 @@ For the same report format on a Gradle classpath, see the [Gradle scan guide](br
 Install this branch into an isolated local Maven repository first; the previously published 0.1.0 binary does not include these options. In the consumer module use the same repository, a fresh output name and an existing, trusted report directory:
 
 ```bash
-mvn io.github.urstrrulyasad.jakartabridge:bridge-maven-plugin:0.1.0:scan \
+mvn io.github.urstrrulyasad.jakartabridge:bridge-maven-plugin:0.2.0:scan \
   -DjakartaBridge.scanScope=production \
   -DjakartaBridge.scanReport=dependencies.json \
   -DjakartaBridge.failOnLegacy=true
@@ -187,9 +188,9 @@ mvn io.github.urstrrulyasad.jakartabridge:bridge-maven-plugin:0.1.0:scan \
 ### Option C — executable CLI
 Download [the executable CLI JAR](https://github.com/urstrrulyasad/jakarta-bridge/blob/main/maven-repository/io/github/urstrrulyasad/jakartabridge/bridge-cli/0.1.0/bridge-cli-0.1.0-all.jar) or build from source; the commands below use the source build location.
 ```bash
-java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar scan legacy-utils.jar
-java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar transform legacy-utils.jar legacy-utils-jakarta.jar
-java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar verify legacy-utils-jakarta.jar jakarta.servlet-api.jar jakarta.annotation-api.jar
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar scan legacy-utils.jar
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar transform legacy-utils.jar legacy-utils-jakarta.jar
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar verify legacy-utils-jakarta.jar jakarta.servlet-api.jar jakarta.annotation-api.jar
 ```
 Exit code 0: operation succeeded (not production certification); 1: scan/linkage blocker; 2: usage or processing error.
 

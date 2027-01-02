@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const cli = fileURLToPath(new URL('../../bridge-cli/target/bridge-cli-0.1.0-all.jar', import.meta.url));
+const cli = fileURLToPath(new URL('../../bridge-cli/target/bridge-cli-0.2.0-all.jar', import.meta.url));
 const windows = process.platform === 'win32';
 const java = windows ? 'java.exe' : 'java';
 

@@ -1,6 +1,6 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0">
  <modelVersion>4.0.0</modelVersion>
- <parent><groupId>io.github.urstrrulyasad.jakartabridge</groupId><artifactId>jakarta-bridge</artifactId><version>0.1.0</version></parent>
+ <parent><groupId>io.github.urstrrulyasad.jakartabridge</groupId><artifactId>jakarta-bridge</artifactId><version>0.2.0</version></parent>
  <artifactId>bridge-integration-tests</artifactId>
  <dependencyManagement><dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-dependencies</artifactId><version>${spring-boot.version}</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement>
  <dependencies>

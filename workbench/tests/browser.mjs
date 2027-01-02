@@ -23,8 +23,8 @@ try {
     await page.locator('#history').waitFor();
   }
   await login('operator');
-  const jar='../bridge-core/target/bridge-core-0.1.0.jar';
-  const cli=spawnSync('java',['-jar','../bridge-cli/target/bridge-cli-0.1.0-all.jar','plan',jar,jar,'--json']);
+  const jar='../bridge-core/target/bridge-core-0.2.0.jar';
+  const cli=spawnSync('java',['-jar','../bridge-cli/target/bridge-cli-0.2.0-all.jar','plan',jar,jar,'--json']);
   assert.equal(cli.status,1,cli.stderr?.toString());
   const groups=JSON.parse(cli.stdout).duplicateClasses.length;
   assert.ok(groups>0);
@@ -58,7 +58,7 @@ try {
     if(format==='JSON') assert.equal(JSON.parse(body).classification,'DECLARED_ONLY_UNVERIFIED');
     if(format==='SARIF') assert.equal(JSON.parse(body).version,'2.1.0');
   }
-  await page.locator('#artifact').setInputFiles('../bridge-core/target/bridge-core-0.1.0.jar');
+  await page.locator('#artifact').setInputFiles('../bridge-core/target/bridge-core-0.2.0.jar');
   await run.click();
   await page.locator('#report').getByText(/No scan blockers found|Manual review required/).waitFor();
   await page.locator('#theme').click();

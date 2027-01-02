@@ -8,7 +8,7 @@ method added to the target API that the migrated library does not implement.
 Build the development sources and use the target application's resolved API
 JARs. The published 0.1.0 preview does not contain this check.
 
-    java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar migrate legacy-filter.jar candidate.jar jakarta.servlet-api.jar --json
+    java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar migrate legacy-filter.jar candidate.jar jakarta.servlet-api.jar --json
 
 The verifier inspects concrete implementations of Jakarta supertypes, their
 in-archive descendants, and relevant service providers. It matches public
