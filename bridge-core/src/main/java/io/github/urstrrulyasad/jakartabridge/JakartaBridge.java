@@ -67,6 +67,37 @@ public final class JakartaBridge {
             Files.deleteIfExists(staging);
         }
     }
+    /** A rejected check has no output digest and publishes no candidate. */
+    public record MemberMigration(Report report, LinkageVerifier.SelectedFindings findings,
+                                  List<String> classpathSha256, String outputSha256) {
+        public MemberMigration { classpathSha256 = List.copyOf(classpathSha256); }
+    }
+
+    /** Opt-in static check against a fixed set of flat companion and API archives.
+     * Use a trusted output directory on a filesystem supporting hard links. */
+    public MemberMigration migrateMembers(Path input, Path output, List<Path> classpath) throws IOException {
+        if (classpath.isEmpty() || classpath.size() > 256)
+            throw new IOException("Between 1 and 256 target archives required");
+        Path destination = output.toAbsolutePath();
+        Path parent = destination.getParent();
+        if (parent == null || !Files.isDirectory(parent)) throw new IOException("Output parent must exist");
+        if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Output already exists");
+        try (var sources = new MigrationSnapshots(parent)) {
+            Path source = sources.capture(input);
+            List<Path> targets = new ArrayList<>();
+            for (Path target : List.copyOf(classpath)) targets.add(sources.capture(target));
+            Path candidate = sources.candidate();
+            Report report = transform(source, candidate);
+            String digest = sha256(candidate);
+            var findings = new LinkageVerifier().verifySelectedMembers(candidate, targets);
+            sources.requireUnchanged();
+            if (!digest.equals(sha256(candidate))) throw new IOException("Candidate changed during verification");
+            // Atomic create-if-absent; never fall back to a replacing rename or a partial copy.
+            if (findings.passed()) Files.createLink(destination, candidate);
+            return new MemberMigration(report, findings, sources.classpathSha256(), findings.passed() ? digest : null);
+        }
+    }
+
     /** Digest of the recovered, unmodified original. */
     public record RollbackResult(String restoredSha256) {}
 

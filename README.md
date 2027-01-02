@@ -31,6 +31,11 @@ It refuses to replace a file. Keep the original dependency available for
 rollback. Use the target application's Jakarta API JARs, not legacy API
 implementations. Review reports before sharing: they may include type names.
 
+For a flat classpath, use [`migrate-members` or `verify-members`](docs/cli-selected-members.md)
+to check direct public declarations on selected companions. The former
+requires a passing check **before** publishing a new JAR; the latter is read-only.
+Neither proves full JVM linkage or checks owners absent from the supplied classpath.
+
 For a Maven consumer whose dependencies include the target APIs, run this
 from its project directory using the same absolute local repository path:
 
