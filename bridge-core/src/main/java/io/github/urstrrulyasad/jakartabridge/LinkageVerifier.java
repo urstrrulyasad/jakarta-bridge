@@ -39,6 +39,13 @@ public final class LinkageVerifier {
         if (!preflight.sha256().equals(JakartaBridge.sha256(migrated)))
             throw new IOException("Input changed during linkage scan");
         for (var entry : entries) {
+            // FactoryFinder uses implementation properties rather than ServiceLoader
+            // interface paths. The preflight has already validated the exact bytes.
+            if (ActiveMqFactoryDescriptor.matches(entry.name())) {
+                if (!ActiveMqFactoryDescriptor.valid(entry.data()))
+                    missing.add("Unsupported ActiveMQ FactoryFinder descriptor: " + entry.name());
+                continue;
+            }
             if (entry.name().startsWith(ServiceDescriptor.PREFIX)) {
                 String service = entry.name().substring(ServiceDescriptor.PREFIX.length()).replace('.', '/');
                 if (service.startsWith("jakarta/")) types.add(service);

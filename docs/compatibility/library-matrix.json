@@ -376,7 +376,7 @@
     {
       "coordinate": "org.apache.activemq:activemq-broker:5.18.6",
       "sha256": "62e777f2c952dc09b6baac349a7705186f50d3aa38ba14483ddf9c3226b6cf19",
-      "expected": "blocked",
+      "expected": "linkage_fail",
       "changedClasses": 78
     },
     {
