@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
@@ -22,6 +23,28 @@ try {
     await page.locator('#history').waitFor();
   }
   await login('operator');
+  const jar='../bridge-core/target/bridge-core-0.1.0.jar';
+  const cli=spawnSync('java',['-jar','../bridge-cli/target/bridge-cli-0.1.0-all.jar','plan',jar,jar,'--json']);
+  assert.equal(cli.status,1,cli.stderr?.toString());
+  const groups=JSON.parse(cli.stdout).duplicateClasses.length;
+  assert.ok(groups>0);
+  const panel=page.locator('.plan');
+  await panel.locator('summary').click();
+  const requests=[];
+  const collect=req=>requests.push(req.method());
+  page.on('request',collect);
+  const choose=buffer=>panel.locator('input').setInputFiles({name:'private.json',mimeType:'application/json',buffer});
+  await choose(cli.stdout);
+  await panel.getByText('Duplicate classes: '+groups).waitFor();
+  assert.equal(await panel.locator('li').count(),2);
+  assert.equal(await panel.locator('input').inputValue(),'');
+  await choose(Buffer.from('private'));
+  await panel.getByRole('alert').waitFor();
+  assert.equal(await panel.locator('li').count(),0);
+  assert.ok(!(await panel.innerText()).includes('private'));
+  page.off('request',collect);
+  assert.deepEqual(requests,[]);
+  await panel.locator('summary').click();
   await page.locator('#artifact').setInputFiles('../bridge-cli/pom.xml');
   const run=page.getByRole('button',{name:'Run inspection'});
   await run.click();

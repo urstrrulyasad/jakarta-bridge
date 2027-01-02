@@ -175,3 +175,9 @@ code,.mono {font-family:var(--mono);font-size:.85rem}
   .brand {font-size:1rem;gap:4px}
   .brand svg {width:28px;height:28px}
 }
+
+.plan {margin:16px 0;padding:16px;overflow-wrap:anywhere}
+.plan summary {cursor:pointer;font-weight:600}
+.plan input {max-width:100%;margin-bottom:8px}
+.plan ol {max-height:18rem;overflow:auto;padding-left:3rem}
+.plan li {padding:8px 0;border-bottom:1px solid var(--line)}

@@ -1,3 +1,4 @@
+import {PlanReview} from './PlanReview';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {FormEvent} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -176,6 +177,7 @@ function Dashboard({session,expired}:{session:Session;expired:()=>void}) {
       <Icon name="warning"/>Java CLI unavailable. Build files can still be inspected.
     </p>}
     {operator && <Picker jvm={session.jvmAvailable} busy={sending||loading||!!running} submit={submit}/>}
+    {operator && <PlanReview/>}
     {error && <p className="notice" role="alert"><Icon name="warning"/>{error}</p>}
     <div className="panes">
       <section className="panel history" id="history" aria-label="Inspection history">
