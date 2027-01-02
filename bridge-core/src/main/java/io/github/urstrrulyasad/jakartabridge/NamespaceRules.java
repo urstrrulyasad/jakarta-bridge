@@ -73,6 +73,23 @@ public final class NamespaceRules {
         return value.startsWith(prefix) && SERVLET_ATTRIBUTES.contains(value.substring(prefix.length()));
     }
 
+    // ManagedTask property values shared by javax Concurrency 1.1 and Jakarta Concurrency 3.0.3.
+    // The other two ManagedTask constants are unqualified values, not namespace keys.
+    private static final Set<String> MANAGED_TASK_PROPERTIES = Set.of(
+            "IDENTITY_NAME", "LONGRUNNING_HINT", "TRANSACTION");
+
+    static String managedTaskProperty(String value) {
+        String prefix = "javax.enterprise.concurrent.";
+        if (value.startsWith(prefix) && MANAGED_TASK_PROPERTIES.contains(value.substring(prefix.length())))
+            return "jakarta.enterprise.concurrent." + value.substring(prefix.length());
+        return value;
+    }
+
+    static boolean jakartaManagedTaskProperty(String value) {
+        String prefix = "jakarta.enterprise.concurrent.";
+        return value.startsWith(prefix) && MANAGED_TASK_PROPERTIES.contains(value.substring(prefix.length()));
+    }
+
     /** Exact binary/internal names, Class.forName array names and object descriptors only. */
     static String reflectiveType(String value) {
         int dimensions = 0;

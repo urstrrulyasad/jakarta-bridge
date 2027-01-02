@@ -262,6 +262,11 @@ public final class JakartaBridge {
                                     local.add("Servlet attribute: " + s + " -> " + attribute);
                                     return attribute;
                                 }
+                                String property = NamespaceRules.managedTaskProperty(s);
+                                if (!property.equals(s)) {
+                                    local.add("ManagedTask property: " + s + " -> " + property);
+                                    return property;
+                                }
                                 String internal = NamespaceRules.reflectiveType(s);
                                 if (internal != null && !map(internal).equals(internal))
                                     return s.replaceFirst("javax", "jakarta");

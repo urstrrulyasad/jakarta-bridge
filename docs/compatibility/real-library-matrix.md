@@ -174,3 +174,35 @@ An isolated comparison substituting the official Annotations 2.1.1 artifact
 removes only the ManagedBean finding for both artifacts, not the other
 linkage failures. This is not a passing profile or a recommendation to
 downgrade. No primary target coordinate is changed.
+
+### ManagedTask execution property keys
+
+The bridge recognizes three exact string constants from
+`javax.enterprise.concurrent.ManagedTask` and
+`jakarta.enterprise.concurrent.ManagedTask`:
+
+- `javax.enterprise.concurrent.IDENTITY_NAME` → `jakarta.enterprise.concurrent.IDENTITY_NAME`
+- `javax.enterprise.concurrent.LONGRUNNING_HINT` → `jakarta.enterprise.concurrent.LONGRUNNING_HINT`
+- `javax.enterprise.concurrent.TRANSACTION` → `jakarta.enterprise.concurrent.TRANSACTION`
+
+These exact binary-looking strings are property keys, not missing class names.
+Their spelling was checked statically with `javap -constants` against
+`javax.enterprise.concurrent:javax.enterprise.concurrent-api:1.1`
+(SHA-256 `53a3bf519994f2e0380f81b840f4f7fd256ac63607bc29a1c9c7395df8fb55b4`)
+and `jakarta.enterprise.concurrent:jakarta.enterprise.concurrent-api:3.0.3`
+(SHA-256 `cdf2fd118b756144686e48f732ec634c05bc6a374fb60d30d12e1123e9fde5f1`).
+The other ManagedTask values `SUSPEND` and
+`USE_TRANSACTION_OF_EXECUTION_THREAD` have unchanged, unqualified spellings.
+
+Only these exact string values are treated as properties. Prefix/suffix/case
+variants, internal names, array names, bytecode type descriptors and actual
+Concurrency API class references still undergo ordinary linkage checks.
+No target dependency is added to the primary matrix.
+
+Re-running the actual Spring Context 5.3.39 artifact through the matrix entry
+point removed precisely the two false missing-class findings for IDENTITY_NAME
+and LONGRUNNING_HINT (23 → 21 findings). The transformed JAR still has 31
+changed classes, still fails verification without target APIs, and still
+fails the primary target linkage check, including genuine missing
+Concurrency classes and unresolved Bean Validation callbacks. Thus the
+matrix's expected outcome and its summary counts remain unchanged.
