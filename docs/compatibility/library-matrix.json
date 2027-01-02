@@ -106,7 +106,7 @@
     {
       "coordinate": "org.springframework:spring-context:5.3.39",
       "sha256": "9e644fc33bece9a9cb82538167a1b9640ae7b7d80252e893d89b8926a2f81633",
-      "expected": "blocked",
+      "expected": "linkage_fail",
       "changedClasses": 31
     },
     {
@@ -292,7 +292,7 @@
     {
       "coordinate": "org.springframework:spring-context:3.2.18.RELEASE",
       "sha256": "41f1e205169af8a7e8e8581ede75ddb01b0bf6f29359ced7fe77bd26e01c4e1b",
-      "expected": "blocked",
+      "expected": "linkage_fail",
       "changedClasses": 31
     },
     {

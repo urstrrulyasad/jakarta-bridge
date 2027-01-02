@@ -48,11 +48,12 @@ application-level validation for production.
 Using JDK 21, the 0.2.0 source CLI and the API versions in the manifest,
 53 artifact versions were inspected:
 
-- 43 blocked before transformation (for example, unsupported archive
+- 41 blocked before transformation (for example, unsupported archive
   layouts, legacy manifest/resource references, or ambiguous strings).
 - 5 contained no selected legacy namespace mappings.
-- 1 transformed and rescanned but failed static Jakarta linkage: Spring WebMVC
-  5.3.39. See descriptor support below.
+- 3 transformed and rescanned but failed static Jakarta linkage: Spring WebMVC
+  5.3.39 and Spring Context 5.3.39 / 3.2.18.RELEASE. See descriptor and logging
+  support below.
 - 4 transformed, rescanned and passed static Jakarta linkage: commons-fileupload
   1.1, commons-email 1.0, commons-chain 1.1 and Spring WebMVC 3.2.18.RELEASE. The harness requires every
   transformed row to fail verification with nonempty findings when all target APIs
@@ -145,3 +146,31 @@ platform dependency set or a recommendation to downgrade an application.
 Neither the CLI nor core verifier chooses an alternate API, changes callback
 semantics or ignores a missing method. An application must supply its own
 supported target classpath and perform integration, runtime and security tests.
+
+### Direct quoted logging type names
+
+A narrowly supported bytecode pattern updates a single-quoted exact legacy
+binary type name within an LDC message passed immediately to a one-argument,
+void Commons Logging `Log.trace/debug/info/warn/error/fatal(Object)` call.
+The same class must independently contain the exact standalone reflective
+name or class literal, so the namespace remapper and static verifier continue
+to check the real type. Other occurrences of the string, unquoted names,
+unknown token formats, non-logging consumers, intervening instructions or
+control flow, and unproven type names remain conservatively blocked. Java SE
+names and the surrounding diagnostic text are unchanged.
+
+In both real Spring Context 5.3.39 and 3.2.18.RELEASE JARs this addresses the
+two quoted component-scan logging references, while leaving the independent
+ManagedBean and Named reflective type checks intact. Both artifacts now
+transform and rescan (31 changed classes each). Neither passes static linkage
+against the primary target APIs. In particular, Jakarta Annotations 3.0
+does not include ManagedBean, and the target matrix does not currently include
+EJB, XML Web Services, or all relevant Concurrency/JMS APIs. The older
+Bean Validation callback implementations also fail against the pinned
+Validation 3.0 API. These findings remain visible.
+
+An isolated comparison substituting the official Annotations 2.1.1 artifact
+(SHA-256 `5f65fdaf424eee2b55e1d882ba9bb376be93fb09b37b808be6e22e8851c909fe`)
+removes only the ManagedBean finding for both artifacts, not the other
+linkage failures. This is not a passing profile or a recommendation to
+downgrade. No primary target coordinate is changed.

@@ -16,6 +16,7 @@
   <dependencyManagement><dependencies>
     <dependency><groupId>org.ow2.asm</groupId><artifactId>asm</artifactId><version>${asm.version}</version></dependency>
     <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-commons</artifactId><version>${asm.version}</version></dependency>
+    <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-tree</artifactId><version>${asm.version}</version></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>${junit.version}</version></dependency>
     <dependency><groupId>io.github.urstrrulyasad.jakartabridge</groupId><artifactId>bridge-core</artifactId><version>${project.version}</version></dependency>
   </dependencies></dependencyManagement>

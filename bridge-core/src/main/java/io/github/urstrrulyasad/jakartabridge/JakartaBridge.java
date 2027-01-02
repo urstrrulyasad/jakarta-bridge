@@ -247,7 +247,8 @@ public final class JakartaBridge {
                             super.visit(v, a, n, sig, base, interfaces);
                         }
                     };
-                    reader.accept(new ClassRemapper(output, new Remapper(Opcodes.ASM9) {
+                    var diagnosticNode = LogDiagnosticNames.rewrite(reader, local);
+                    var remapper = new ClassRemapper(output, new Remapper(Opcodes.ASM9) {
                         @Override public String map(String internalName) {
                             String mapped = NamespaceRules.internalName(internalName);
                             if (!mapped.equals(internalName)) local.add(internalName + " -> " + mapped);
@@ -268,7 +269,9 @@ public final class JakartaBridge {
                             }
                             return super.mapValue(value);
                         }
-                    }), 0);
+                    });
+                    if (diagnosticNode == null) reader.accept(remapper, 0);
+                    else diagnosticNode.accept(remapper);
                     if (!local.isEmpty()) { data = writer.toByteArray(); changed++; mappings.addAll(local); }
                 } catch (RuntimeException e) { blockers.add("Invalid/unsupported class: " + name + " (" + e.getClass().getSimpleName() + ")"); }
             } else if (name.startsWith(ServiceDescriptor.PREFIX)) {
