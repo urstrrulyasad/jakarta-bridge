@@ -167,8 +167,26 @@ public final class LinkageVerifier {
                 }
                 for (var member : h.methods.entrySet()) {
                     if (--budget < 0) throw new IOException("Callback inspection budget exceeded");
-                    if ((member.getValue() & Opcodes.ACC_PRIVATE) == 0)
-                        methods.putIfAbsent(member.getKey(), member.getValue());
+                    int access = member.getValue();
+                    if ((access & Opcodes.ACC_PRIVATE) != 0) continue;
+                    String key = member.getKey();
+                    methods.putIfAbsent(key, access);
+                    // Walking from the concrete class upwards means that methods
+                    // already contains the closest non-private declaration. A
+                    // default interface body cannot implement an abstract class method.
+                    if (current.startsWith("jakarta/")
+                            && (access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) == Opcodes.ACC_ABSTRACT
+                            && (access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) != 0) {
+                        int implementation = methods.get(key);
+                        int visible = (access & Opcodes.ACC_PUBLIC) != 0 ? Opcodes.ACC_PUBLIC
+                                : Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED;
+                        if ((implementation & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) != 0
+                                || (implementation & visible) == 0) {
+                            missing.add("Unresolved Jakarta superclass callback: " + name + " -> " + current
+                                    + "." + key.replace("\0", ""));
+                            if (missing.size() > Archive.MAX_ENTRIES) throw new IOException("Too many callback findings");
+                        }
+                    }
                 }
                 Collections.addAll(contracts, h.interfaces);
                 current = h.parent;

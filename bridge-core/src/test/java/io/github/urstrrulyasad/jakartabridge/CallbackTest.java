@@ -106,4 +106,34 @@ class CallbackTest {
         assertFalse(verifier.verify(jar(input), List.of(api)).passed());
         assertTrue(verifier.verify(jar(callback(input, ACC_PUBLIC)), List.of(api)).passed());
     }
+
+    @Test void superclassCallbackHonorsVisibilityAndRequiresConcreteInstanceMethod() throws Exception {
+        var verifier = new LinkageVerifier();
+        for (int visibility : new int[]{ACC_PUBLIC, ACC_PROTECTED}) {
+            var api = jar(callback(type(PARENT, ACC_PUBLIC | ACC_ABSTRACT, OBJECT), visibility | ACC_ABSTRACT));
+            for (int flags : new int[]{ACC_PUBLIC, ACC_PROTECTED, ACC_PRIVATE, 0, ACC_STATIC | ACC_PUBLIC}) {
+                var handler = callback(type(CLIENT, ACC_PUBLIC, PARENT), flags);
+                boolean valid = flags == ACC_PUBLIC || flags == ACC_PROTECTED && visibility == ACC_PROTECTED;
+                assertEquals(valid,verifier.verify(jar(handler),List.of(api)).passed(),
+                        "visibility=" + visibility + ", implementation=" + flags);
+            }
+        }
+    }
+
+    @Test void deferAbstractAdaptersButRejectMaskedImplementationsAndUnrelatedDefaults() throws Exception {
+        var base = callback(type(PARENT, ACC_PUBLIC | ACC_ABSTRACT, OBJECT), REQUIRED);
+        var api = jar(base, callback(type(CALLBACK, INTERFACE, OBJECT), ACC_PUBLIC));
+        var verifier = new LinkageVerifier();
+        var adapter = type("app/Adapter", ACC_PUBLIC | ACC_ABSTRACT, PARENT);
+        assertTrue(verifier.verify(jar(adapter),List.of(api)).passed());
+        var client = type(CLIENT,ACC_PUBLIC,"app/Adapter", CALLBACK);
+        assertFalse(verifier.verify(jar(adapter,client),List.of(api)).passed());
+        callback(adapter, ACC_PUBLIC);
+        assertTrue(verifier.verify(jar(adapter,client),List.of(api)).passed());
+        var intermediate = callback(type("app/Intermediate", ACC_PUBLIC | ACC_ABSTRACT, "app/Adapter"), REQUIRED);
+        var concrete = type(CLIENT,ACC_PUBLIC,"app/Intermediate");
+        assertFalse(verifier.verify(jar(adapter,intermediate,concrete),List.of(api)).passed());
+        callback(concrete, ACC_PUBLIC);
+        assertTrue(verifier.verify(jar(adapter,intermediate,concrete),List.of(api)).passed());
+    }
 }

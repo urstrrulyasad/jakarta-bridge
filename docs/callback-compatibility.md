@@ -2,7 +2,7 @@
 
 Frameworks can call a library even when the calling code is not in its JAR.
 For example, a servlet container invokes a filter's lifecycle methods. Simply
-checking the library's own method calls cannot detect an abstract interface
+checking the library's own method calls cannot detect an abstract
 method added to the target API that the migrated library does not implement.
 
 Build the development sources and use the target application's resolved API
@@ -15,8 +15,21 @@ in-archive descendants, and relevant service providers. It matches public
 instance methods by name and exact JVM descriptor, including inherited class
 implementations. The most specific interface declarations decide whether a
 unique default implementation remains. An abstract redeclaration can mask an
-older default. A required callback cannot be satisfied by a static, abstract
-or non-public method.
+older default. An interface callback requires a concrete public instance
+method or a unique applicable default.
+
+For public or protected abstract methods on a Jakarta superclass, the
+nearest non-private class declaration must supply a concrete instance
+method with sufficient visibility. A default interface method cannot fill
+a missing abstract superclass method. Abstract adapters can defer the
+contract to concrete subclasses.
+
+For example, a Servlet 3.0 ServletInputStream subclass implementing only
+read() can be renamed successfully but fail with AbstractMethodError when
+a Jakarta container calls isReady(). The verified migration now reports
+the missing isReady(), isFinished() and setReadListener(...) methods before
+publishing. Implement the target contract and test asynchronous behavior;
+the bridge never generates placeholder methods.
 
 For a synthetic target interface with an added method, a failed migration
 returns exit code 2 and a report like:
@@ -38,7 +51,7 @@ The tool does not synthesize a default body or guess what the framework expects.
 This check is conservative. It covers public instance contracts declared in
 Jakarta interfaces reachable through the inspected hierarchy. It does not
 discover every external subclass, model arbitrary framework reflection, check
-all superclass abstract methods, or certify runtime behavior. Missing parent
+package-private or non-Jakarta superclass contracts, or certify runtime behavior. Missing parent
 dependencies may leave an implementation unresolved. A hierarchy is limited
 to 128 types per implementation and the check uses a bounded inspection budget.
 
