@@ -21,7 +21,7 @@ keep development artifacts separate from the published preview.
     mvn -Dmaven.repo.local="$PWD/.local-m2" clean install
     java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar migrate legacy.jar migrated.jar target-api.jar --json
 
-The CLI also accepts a trailing --json for scan, transform, verify and compare-targets.
+The CLI also accepts a trailing --json for scan, transform, verify, closure and compare-targets.
 Reports use schemaVersion 1. A scan or raw transformation is not a linkage
 check: linkagePassed is null until verification runs. Exit 0 indicates
 success, 1 a blocked scan or missing linkage during verification, and 2
@@ -193,6 +193,10 @@ java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar transform legacy-utils.jar 
 java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar verify legacy-utils-jakarta.jar jakarta.servlet-api.jar jakarta.annotation-api.jar
 ```
 Exit code 0: operation succeeded (not production certification); 1: scan/linkage blocker; 2: usage or processing error.
+
+Inspect missing and duplicate structural class references across an explicit local
+classpath with the source-build [closure command](docs/cli-structural-closure.md).
+This is independent of Jakarta member linkage verification and runtime testing.
 
 Compare the same transformed artifact against two independent local API
 classpaths using the source-build [compare-targets command](docs/cli-target-comparison.md).

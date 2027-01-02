@@ -5,6 +5,7 @@ import io.github.urstrrulyasad.jakartabridge.LinkageVerifier;
 import io.github.urstrrulyasad.jakartabridge.MigrationPlan;
 import io.github.urstrrulyasad.jakartabridge.BundleInventory;
 import io.github.urstrrulyasad.jakartabridge.MultiReleaseInventory;
+import io.github.urstrrulyasad.jakartabridge.StructuralClosure;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -124,6 +125,12 @@ public final class Main {
                     printComparison(out, result, json);
                     yield result.passed() ? 0 : 1;
                 }
+                case "closure" -> {
+                    var paths = Arrays.stream(args, 1, n).map(Path::of).toList();
+                    var result = StructuralClosure.inspect(paths);
+                    printClosure(out, result, json);
+                    yield result.passed() ? 0 : 1;
+                }
                 case "verify" -> {
                     var cp = Arrays.stream(args, 2, n).map(Path::of).toList();
                     var result = new LinkageVerifier().verify(input, cp);
@@ -157,8 +164,63 @@ public final class Main {
     }
 
     private static int usage(PrintStream err) {
-        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
+        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | closure INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
         return 2;
+    }
+
+    private static void printClosure(PrintStream out, StructuralClosure.Result result, boolean json) {
+        if (!json) {
+            out.println("Structural class-reference closure on Java " + result.javaFeature());
+            for (var input : result.inputs())
+                out.println("#" + input.index() + " " + input.sha256() + " (" + input.classes() + " classes)");
+            out.println("Referenced types: " + result.referenceTypes() + "; supplied: " + result.resolvedByArchives()
+                    + "; resolved JDK image: " + result.resolvedByJdk());
+            for (var missing : result.missing()) {
+                out.println("Missing class: " + safe(missing.type()));
+                for (var origin : missing.referencedBy())
+                    out.println("  referenced by #" + origin.archive() + " " + safe(origin.owner()));
+            }
+            for (var duplicate : result.duplicates())
+                out.println("Duplicate class: " + safe(duplicate.type()) + " archives " + duplicate.archives()
+                        + (duplicate.jdkModule() == null ? "" : " and JDK " + safe(duplicate.jdkModule())));
+            out.println(result.passed() ? "All inspected structural class references have unique definitions."
+                    : "Structural closure failed; missing or ambiguous class definitions.");
+            out.println("Read-only classpath evidence; not member linkage, module accessibility or runtime certification.");
+            return;
+        }
+        out.print("{\"schemaVersion\":1,\"command\":\"closure\",\"javaFeature\":" + result.javaFeature()
+                + ",\"closurePassed\":" + result.passed() + ",\"linkagePassed\":null,\"inputs\":[");
+        boolean first = true;
+        for (var input : result.inputs()) {
+            if (!first) out.print(",");
+            out.print("{\"index\":" + input.index() + ",\"sha256\":" + quote(input.sha256())
+                    + ",\"classes\":" + input.classes() + "}");
+            first = false;
+        }
+        out.print("],\"referenceTypes\":" + result.referenceTypes() + ",\"resolvedByArchives\":"
+                + result.resolvedByArchives() + ",\"resolvedByJdk\":" + result.resolvedByJdk() + ",\"missing\":[");
+        first = true;
+        for (var missing : result.missing()) {
+            if (!first) out.print(",");
+            out.print("{\"type\":" + quote(missing.type()) + ",\"referencedBy\":[");
+            boolean firstOwner = true;
+            for (var origin : missing.referencedBy()) {
+                if (!firstOwner) out.print(",");
+                out.print("{\"archive\":" + origin.archive() + ",\"owner\":" + quote(origin.owner()) + "}");
+                firstOwner = false;
+            }
+            out.print("]}");
+            first = false;
+        }
+        out.print("],\"duplicates\":[");
+        first = true;
+        for (var duplicate : result.duplicates()) {
+            if (!first) out.print(",");
+            out.print("{\"type\":" + quote(duplicate.type()) + ",\"archives\":" + duplicate.archives()
+                    + ",\"jdkModule\":" + (duplicate.jdkModule() == null ? "null" : quote(duplicate.jdkModule())) + "}");
+            first = false;
+        }
+        out.println("]}");
     }
 
     private static void printComparison(PrintStream out, TargetComparison.Result result, boolean json) {
