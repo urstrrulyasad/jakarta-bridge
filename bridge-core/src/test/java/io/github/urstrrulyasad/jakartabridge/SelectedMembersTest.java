@@ -1,0 +1,111 @@
+package io.github.urstrrulyasad.jakartabridge;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.*;
+import java.nio.file.*;
+import java.io.IOException;
+import java.util.*;
+import java.util.zip.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.objectweb.asm.Opcodes.*;
+
+class SelectedMembersTest {
+    @TempDir Path dir;
+    private static final String OWNER = "companion/Helper";
+    private static final String CALLER = "app/Client";
+    private static final String DESC = "(Ljava/lang/String;)Ljava/lang/String;";
+
+    Path archive(ClassWriter writer, String name) throws IOException {
+        Path path=Files.createTempFile(dir, "selected-", ".jar");
+        try(var out=new ZipOutputStream(Files.newOutputStream(path))) {
+            out.putNextEntry(new ZipEntry(name+".class")); out.write(writer.toByteArray()); out.closeEntry();
+        }
+        return path;
+    }
+
+    Path client() throws IOException {
+        ClassWriter w=new ClassWriter(0);
+        w.visit(V17,ACC_PUBLIC,CALLER,null,"java/lang/Object",null);
+        var m=w.visitMethod(ACC_PUBLIC|ACC_STATIC,"run","()V",null,null);
+        m.visitCode();
+        m.visitLdcInsn("test");
+        m.visitMethodInsn(INVOKESTATIC,OWNER,"value",DESC,false);
+        m.visitInsn(POP);
+        m.visitFieldInsn(GETSTATIC,OWNER,"counter","I");
+        m.visitInsn(POP);
+        m.visitLdcInsn(new Handle(H_INVOKESTATIC,OWNER,"value",DESC,false));
+        m.visitInsn(POP);
+        m.visitInsn(RETURN); m.visitMaxs(1,0); m.visitEnd(); w.visitEnd();
+        return archive(w,CALLER);
+    }
+
+    Path companion(int access, boolean method, boolean field, String parent) throws IOException {
+        ClassWriter w=new ClassWriter(0);
+        w.visit(V17,ACC_PUBLIC,OWNER,null,parent,null);
+        if(method) {
+            var m=w.visitMethod(access,"value",DESC,null,null);
+            m.visitCode();m.visitLdcInsn("fixture");m.visitInsn(ARETURN);
+            m.visitMaxs(1,(access & ACC_STATIC)!=0?1:2);m.visitEnd();
+        }
+        if(field)w.visitField(access,"counter","I",null,null).visitEnd();
+        w.visitEnd();
+        return archive(w,OWNER);
+    }
+
+    @Test void verifiesDirectPublicDeclarationsAndKeepsOrdinaryGateUnchanged() throws Exception {
+        var client=client();
+        var good=companion(ACC_PUBLIC|ACC_STATIC,true,true,"java/lang/Object");
+        var bad=companion(ACC_PUBLIC|ACC_STATIC,false,false,"java/lang/Object");
+        var verifier=new LinkageVerifier();
+        var selected=verifier.verifySelectedMembers(client,List.of(good));
+        assertTrue(selected.passed());
+        assertEquals(2,selected.selectedReferences());
+        assertEquals(0,selected.unselectedReferences());
+        assertTrue(verifier.verify(client,List.of(bad)).passed());
+        var missing=verifier.verifySelectedMembers(client,List.of(bad)).missing();
+        assertTrue(missing.stream().anyMatch(s->s.contains(OWNER+".value "+DESC+" referenced by "+CALLER)));
+        assertTrue(missing.stream().anyMatch(s->s.contains(OWNER+".counter I referenced by "+CALLER)));
+        assertThrows(IOException.class,()->verifier.verifySelectedMembers(client,List.of(good,bad)));
+        assertThrows(IOException.class,()->verifier.verifySelectedMembers(client,List.of()));
+    }
+
+    @Test void staticChangesAndNonPublicAccessAreRefused() throws Exception {
+        var client=client();
+        var verifier=new LinkageVerifier();
+        var nonstatic=companion(ACC_PUBLIC,true,true,"java/lang/Object");
+        assertTrue(verifier.verifySelectedMembers(client,List.of(nonstatic)).missing().stream()
+                .anyMatch(s->s.contains("static/instance")));
+        var hidden=companion(ACC_PRIVATE|ACC_STATIC,true,true,"java/lang/Object");
+        assertTrue(verifier.verifySelectedMembers(client,List.of(hidden)).missing().stream()
+                .anyMatch(s->s.contains("accessibility")));
+        var inherited=companion(ACC_PUBLIC,false,false,"companion/Parent");
+        assertTrue(verifier.verifySelectedMembers(client,List.of(inherited)).missing().stream()
+                .anyMatch(s->s.contains("Unresolved selected companion direct declaration")));
+    }
+    @Test void descriptorAndOwnerKindChangesAreRefusedAndZeroScopeIsUnknown() throws Exception {
+        var consumer=client();
+        var verifier=new LinkageVerifier();
+        var iface=new ClassWriter(0);
+        iface.visit(V17,ACC_PUBLIC|ACC_INTERFACE|ACC_ABSTRACT,OWNER,null,"java/lang/Object",null);
+        var method=iface.visitMethod(ACC_PUBLIC|ACC_STATIC,"value",DESC,null,null);
+        method.visitCode();method.visitLdcInsn("fixture");method.visitInsn(ARETURN);method.visitMaxs(1,1);method.visitEnd();
+        iface.visitField(ACC_PUBLIC|ACC_STATIC|ACC_FINAL,"counter","I",null,1).visitEnd();
+        iface.visitEnd();
+        assertTrue(verifier.verifySelectedMembers(consumer,List.of(archive(iface,OWNER))).missing().stream()
+                .anyMatch(s->s.contains("class/interface")));
+        var changed=new ClassWriter(0);
+        changed.visit(V17,ACC_PUBLIC,OWNER,null,"java/lang/Object",null);
+        var replacement=changed.visitMethod(ACC_PUBLIC|ACC_STATIC,"value","()Ljava/lang/String;",null,null);
+        replacement.visitCode();replacement.visitLdcInsn("fixture");replacement.visitInsn(ARETURN);
+        replacement.visitMaxs(1,0);replacement.visitEnd();
+        changed.visitField(ACC_PUBLIC|ACC_STATIC,"counter","J",null,null).visitEnd();
+        changed.visitEnd();
+        assertEquals(2,verifier.verifySelectedMembers(consumer,List.of(archive(changed,OWNER))).missing().size());
+        var unrelated=new ClassWriter(0);unrelated.visit(V17,ACC_PUBLIC,"other/Unused",null,"java/lang/Object",null);unrelated.visitEnd();
+        var noScope=verifier.verifySelectedMembers(consumer,List.of(archive(unrelated,"other/Unused")));
+        assertFalse(noScope.passed());
+        assertEquals(0,noScope.selectedReferences());
+        assertEquals(2,noScope.unselectedReferences());
+    }
+}

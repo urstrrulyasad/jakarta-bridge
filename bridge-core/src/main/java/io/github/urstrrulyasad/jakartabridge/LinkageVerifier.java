@@ -25,6 +25,34 @@ public final class LinkageVerifier {
     private record Supertype(String caller, String name, boolean iface) {}
 
     public Findings verify(Path migrated, List<Path> classpath) throws IOException {
+        return verify(migrated, classpath, null);
+    }
+
+    /**
+     * Run the ordinary Jakarta gate plus a conservative check of public direct
+     * declarations on non-platform, non-Jakarta owners present in the supplied
+     * companion JARs. An inherited or inaccessible declaration is not proven.
+     * Owners absent from the supplied companions remain out of scope.
+     */
+    public record SelectedFindings(Findings findings, int selectedReferences, int unselectedReferences) {
+        public boolean passed() { return selectedReferences > 0 && findings.passed(); }
+        public Set<String> missing() { return findings.missing(); }
+    }
+
+    public SelectedFindings verifySelectedMembers(Path migrated, List<Path> classpath) throws IOException {
+        if (classpath.isEmpty()) throw new IOException("At least one companion JAR required");
+        int[] counts = new int[2];
+        Findings findings = verify(migrated, classpath, counts);
+        if (counts[0] == 0) {
+            Set<String> missing = new TreeSet<>(findings.missing());
+            missing.add("No selected companion member references inspected; companion compatibility unknown");
+            findings = new Findings(missing);
+        }
+        return new SelectedFindings(findings, counts[0], counts[1]);
+    }
+
+    private Findings verify(Path migrated, List<Path> classpath, int[] counts) throws IOException {
+        boolean selected = counts != null;
         if (classpath.size() > 256) throw new IOException("Classpath JAR limit exceeded");
         Set<String> types = new TreeSet<>(), missing = new TreeSet<>();
         var preflight=new JakartaBridge().scan(migrated);
@@ -79,14 +107,16 @@ public final class LinkageVerifier {
                     @Override public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
                         return new MethodVisitor(Opcodes.ASM9, super.visitMethod(access, name, desc, signature, exceptions)) {
                             @Override public void visitMethodInsn(int opcode, String owner, String name, String desc, boolean iface) {
-                                if (owner.startsWith("jakarta/")) members.add(new Member(caller, owner, name, desc,
-                                        true, opcode == Opcodes.INVOKESTATIC, iface, false));
+                                if (owner.startsWith("jakarta/") || selected && selectedCandidate(owner))
+                                    addMember(members, new Member(caller, owner, name, desc,
+                                        true, opcode == Opcodes.INVOKESTATIC, iface, false), selected);
                                 super.visitMethodInsn(opcode, owner, name, desc, iface);
                             }
                             @Override public void visitFieldInsn(int opcode, String owner, String name, String desc) {
-                                if (owner.startsWith("jakarta/")) members.add(new Member(caller, owner, name, desc,
+                                if (owner.startsWith("jakarta/") || selected && selectedCandidate(owner))
+                                    addMember(members, new Member(caller, owner, name, desc,
                                         false, opcode == Opcodes.GETSTATIC || opcode == Opcodes.PUTSTATIC, false,
-                                        opcode == Opcodes.PUTFIELD || opcode == Opcodes.PUTSTATIC));
+                                        opcode == Opcodes.PUTFIELD || opcode == Opcodes.PUTSTATIC), selected);
                                 super.visitFieldInsn(opcode, owner, name, desc);
                             }
                             @Override public void visitInvokeDynamicInsn(String name, String desc, Handle bootstrap, Object... args) {
@@ -96,12 +126,13 @@ public final class LinkageVerifier {
                             }
                             @Override public void visitLdcInsn(Object value) { inspect(value); super.visitLdcInsn(value); }
                             private void inspect(Object value) {
-                                if (value instanceof Handle h && h.getOwner().startsWith("jakarta/")) {
+                                if (value instanceof Handle h && (h.getOwner().startsWith("jakarta/")
+                                        || selected && selectedCandidate(h.getOwner()))) {
                                     int tag = h.getTag();
-                                    members.add(new Member(caller, h.getOwner(), h.getName(), h.getDesc(),
+                                    addMember(members, new Member(caller, h.getOwner(), h.getName(), h.getDesc(),
                                             tag >= Opcodes.H_INVOKEVIRTUAL, tag == Opcodes.H_INVOKESTATIC
                                             || tag == Opcodes.H_GETSTATIC || tag == Opcodes.H_PUTSTATIC,
-                                            h.isInterface(), tag == Opcodes.H_PUTFIELD || tag == Opcodes.H_PUTSTATIC));
+                                            h.isInterface(), tag == Opcodes.H_PUTFIELD || tag == Opcodes.H_PUTSTATIC), selected);
                                 }
                                 if (value instanceof ConstantDynamic c) {
                                     inspect(c.getBootstrapMethod());
@@ -134,6 +165,7 @@ public final class LinkageVerifier {
             } catch (RuntimeException e) { throw new IOException("Invalid class: " + entry.name(), e); }
         }
         try (Index index = new Index(migrated, classpath)) {
+            if (selected) index.validateSelected();
             for (String type : types) if (index.find(type) == null) missing.add("Missing Jakarta class: " + type);
             for (Supertype link : supertypes) {
                 Header h = index.find(link.name);
@@ -143,7 +175,17 @@ public final class LinkageVerifier {
                 if (!accessibleType(h, link.caller, link.name))
                     missing.add("Inaccessible Jakarta supertype: " + link.caller + " -> " + link.name);
             }
-            for (Member member : members) checkMember(index, member, missing);
+            for (Member member : members) {
+                if (member.owner.startsWith("jakarta/")) checkMember(index, member, missing);
+                else if (selected) {
+                    if (index.suppliedCompanion(member.owner)) {
+                        counts[0]++;
+                        checkSelectedMember(index, member, missing);
+                    } else counts[1]++;
+                }
+                if (selected && missing.size() > Archive.MAX_ENTRIES)
+                    throw new IOException("Selected member finding limit exceeded");
+            }
             for (Provider provider : providers) checkProvider(index, provider, missing);
             checkCallbacks(index, supertypes, providers, children, missing);
         } catch (UnsupportedBytecode e) {
@@ -292,6 +334,46 @@ public final class LinkageVerifier {
         return (h.access & Opcodes.ACC_PUBLIC) != 0 || samePackage(caller, name);
     }
 
+    private static boolean selectedCandidate(String owner) {
+        return !owner.startsWith("java/") && !owner.startsWith("javax/") && !owner.startsWith("jdk/")
+                && !owner.startsWith("sun/") && !owner.startsWith("com/sun/") && !owner.startsWith("[");
+    }
+
+    private static void addMember(Set<Member> members, Member member, boolean selected) {
+        members.add(member);
+        if (selected && members.size() > 50_000)
+            throw new IllegalArgumentException("Selected member inspection budget exceeded");
+    }
+
+    // Avoid treating one candidate from an ambiguous inherited hierarchy as proof.
+    // We intentionally prove only direct public declarations, never dynamic dispatch.
+    private static void checkSelectedMember(Index index, Member m, Set<String> missing) throws IOException {
+        String label = (m.method ? "method " : "field ") + m.owner + "." + m.name + " " + m.desc
+                + " referenced by " + m.caller;
+        Header owner = index.find(m.owner);
+        if (owner == null) {
+            missing.add("Unknown selected companion " + label);
+            return;
+        }
+        Integer flags = (m.method ? owner.methods : owner.fields).get(m.name + "\0" + m.desc);
+        if (flags == null) {
+            // Constructor descriptors cannot be inherited. Other members may
+            // resolve through ancestors, so absence is an explicit unknown.
+            String kind = m.name.equals("<init>") ? "Missing selected companion "
+                    : "Unresolved selected companion direct declaration ";
+            missing.add(kind + label);
+            return;
+        }
+        if (m.method && owner.isInterface() != m.iface)
+            missing.add("Incompatible selected companion class/interface " + label);
+        if (m.isStatic != ((flags & Opcodes.ACC_STATIC) != 0))
+            missing.add("Incompatible selected companion static/instance " + label);
+        if ((owner.access & Opcodes.ACC_PUBLIC) == 0 || (flags & Opcodes.ACC_PUBLIC) == 0)
+            missing.add("Unproven selected companion accessibility " + label);
+        if (m.write && (flags & Opcodes.ACC_FINAL) != 0)
+            missing.add("Unproven selected companion final field write " + label);
+    }
+
     private static void checkMember(Index index, Member m, Set<String> missing) throws IOException {
         String label = (m.method ? "method: " : "field: ") + m.owner + "." + m.name + m.desc;
         Header owner = index.find(m.owner);
@@ -372,6 +454,7 @@ public final class LinkageVerifier {
     static final class Index implements Closeable {
         final List<ZipFile> jars = new ArrayList<>();
         final Map<String, Optional<Header>> cache = new HashMap<>();
+        private boolean strictSelected;
         Index(Path input, List<Path> cp) throws IOException {
             try {
                 var paths = new ArrayList<Path>(); paths.add(input); paths.addAll(cp);
@@ -400,6 +483,30 @@ public final class LinkageVerifier {
                 }
             } catch(IOException | RuntimeException e) { close(); throw e; }
         }
+        // The runtime-selected class view may be used by the ordinary verifier,
+        // but the additional direct-declaration contract accepts flat companions
+        // only. Refuse multi-release layouts and duplicate physical entries.
+        void validateSelected() throws IOException {
+            strictSelected = true;
+            for (int i = 1; i < jars.size(); i++) {
+                var jar = (JarFile) jars.get(i);
+                if (jar.isMultiRelease()) throw new IOException("Selected member inspection requires flat companion JARs");
+                Set<String> seen = new HashSet<>();
+                for (var entries = jar.entries(); entries.hasMoreElements();) {
+                    String name = entries.nextElement().getName();
+                    Archive.validateName(name);
+                    if (!seen.add(name) || name.startsWith("META-INF/versions/")
+                            || name.startsWith("BOOT-INF/") || name.startsWith("WEB-INF/"))
+                        throw new IOException("Ambiguous selected companion archive entry: " + name);
+                }
+            }
+        }
+        boolean suppliedCompanion(String name) {
+            for (int i = 1; i < jars.size(); i++)
+                if (jars.get(i).getEntry(name + ".class") != null) return true;
+            return false;
+        }
+
         Header find(String name) throws IOException {
             if (cache.containsKey(name)) return cache.get(name).orElse(null);
             if (cache.size() >= 50_000) throw new IOException("Linkage class limit exceeded");
@@ -429,8 +536,10 @@ public final class LinkageVerifier {
                 if (!r.getClassName().equals(name)) throw new IOException("Classpath name mismatch: " + name);
                 Map<String,Integer> methods = new HashMap<>(), fields = new HashMap<>();
                 r.accept(new ClassVisitor(Opcodes.ASM9) {
-                    @Override public MethodVisitor visitMethod(int a, String n, String d, String s, String[] ex) { methods.put(n + "\0" + d, a); return null; }
-                    @Override public FieldVisitor visitField(int a, String n, String d, String s, Object v) { fields.put(n + "\0" + d, a); return null; }
+                    @Override public MethodVisitor visitMethod(int a, String n, String d, String s, String[] ex) { if (methods.put(n + "\0" + d, a) != null && strictSelected)
+                        throw new IllegalArgumentException("Duplicate method declaration"); return null; }
+                    @Override public FieldVisitor visitField(int a, String n, String d, String s, Object v) { if (fields.put(n + "\0" + d, a) != null && strictSelected)
+                        throw new IllegalArgumentException("Duplicate field declaration"); return null; }
                 }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
                 return new Header(r.getAccess(), r.getSuperName(),r.getInterfaces(),methods,fields);
             } catch (RuntimeException e) { throw new IOException("Unparseable classpath class: " + name,e); }
