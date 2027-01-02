@@ -117,3 +117,10 @@ See [the explicit Gradle closure task](closure.md) for independent structural
 class presence checks, production companion selection, hypothetical replacement
 and an offline acceptance fixture. The existing migration and Jakarta linkage
 tasks are unchanged.
+
+## Select an exact resolved dependency
+
+See [resolved module input](resolved-input.md) for an optional exact
+production GAV plus reviewed SHA-256 input, without hardcoding a Gradle cache
+path. For offline consumer plugin resolution, configure the same complete local
+cache in `pluginManagement.repositories` as shown in that guide.
