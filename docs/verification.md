@@ -142,3 +142,79 @@ This is a local consistency check on trusted build artifacts. It does not
 authenticate the publisher, scan for vulnerabilities or cover the build
 toolchain, JDK, plugins, optional workbench, or user-supplied archives.
 Do not ship an SBOM generated from another commit or JDK build.
+
+## Optional retained offline compatibility matrix
+
+The ordinary baseline and live candidate preflight above are unchanged.
+Sequential Maven clean builds overwrite their earlier live test reports and
+JARs; use the opt-in `--retain-evidence` flag when collecting an offline
+matrix that must be reviewed later. A successful retained baseline adds a
+private `snapshot/` containing:
+
+- A minimal `suites.json` derived from the freshly parsed Surefire reports.
+  It records the original report identifier and SHA-256, original modification
+  time, observed Java version, observed Spring Boot API versions, and one
+  outcome label per testcase. It does **not** retain testcase names,
+  classpath locations, raw system properties/environment, stack traces,
+  test stdout or raw XML.
+- The exact four built JARs used by that invocation, at their usual
+  reactor-relative paths and original modification times. Their digests
+  must match the capture's existing `SHA256SUMS`/result records.
+- The result metadata includes a SHA-256 of the sanitized suite snapshot.
+  Capture refuses excessive reports, testcase outcomes, oversized artifacts
+  or changes during copying rather than emitting partial passing evidence.
+
+Only the sanitized observations are duplicated; the baseline's existing
+`maven.log` and `result.json` still contain local build output, paths and
+commands. Keep these on your machine; logs may contain sensitive information.
+The snapshot and summary use private creation modes on POSIX. Use a private
+directory with appropriate access permissions on your platform (especially
+Windows). Do not upload or publish them automatically. The raw XML digest is
+a capture identifier, not independently rechecked raw XML evidence after
+cleaning; no raw XML is retained by this option.
+
+In a clean Git checkout, use a trusted full JDK 17 and 21, Maven 3.9.12+,
+Python 3.9+ and an already populated local Maven cache. Collect all eight
+cells with the same checkout (all four resolved Spring Boot releases on
+both JDKs). For example, set these paths to the real installations:
+
+```sh
+JDK17=/path/to/jdk17
+JDK21=/path/to/jdk21
+CACHE=/path/to/populated/maven/repository
+EVIDENCE=../jb-matrix-0.2.0
+mkdir -m 700 "$EVIDENCE"
+for jdk in 17 21; do
+  if [ "$jdk" = 17 ]; then home="$JDK17"; else home="$JDK21"; fi
+  for spring in 3.5.16 4.0.11 4.1.4 4.2.1; do
+    python3 -B scripts/verify_baseline.py --jdk "$jdk" --java-home "$home" \
+      --spring "$spring" --offline --local-repository "$CACHE" \
+      --retain-evidence --output "$EVIDENCE/jdk$jdk-boot$spring" || exit 1
+  done
+done
+python3 -B scripts/release_matrix_preflight.py --version 0.2.0 \
+  --evidence-root "$EVIDENCE" --report ../jb-matrix-summary.json
+```
+
+Do not run concurrent clean builds in the same checkout. The evidence root
+must contain exactly the eight named cell directories. The offline checker
+does not run Maven or execute JARs. It checks the clean source commit and
+candidate coordinates, the offline invocation, requested/observed JDK and
+Boot releases, timestamps, the saved Maven log checksum, exact suite records
+and rederived testcase/module totals, and real retained JAR bytes, digests
+and embedded coordinates. Missing cells, mixed versions, failed or stale
+records, changed snapshots and contradictory counts are refused. There is
+no dependency resolution or automatic external transfer by the checker.
+
+The summary groups each artifact by SHA-256 across the eight cells, so
+identical outputs and genuine byte differences are visible. Different JDKs
+may legitimately produce different artifacts; a passing matrix is not a
+claim of bit-reproducible builds. These are self-reported consistency
+records from a **trusted local development run**, not signed attestations,
+and their source/environment cannot be authenticated by this checker.
+Before staging the chosen release candidate run the ordinary live
+`release_preflight.py` (above) with the selected default-Spring baseline
+before another clean build overwrites it. Compare that candidate's
+four digests to the intended default-Spring matrix cell. This optional
+matrix review does not replace the live preflight, CI, independent security
+review or publication approval.

@@ -13,6 +13,8 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
+from release_snapshot import capture_suite, retain_snapshot, MAX_REPORT, MAX_RAW_REPORTS, MAX_SUITES, MAX_CASES
+
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ("bridge-core", "bridge-cli", "bridge-maven-plugin", "bridge-integration-tests")
@@ -71,19 +73,35 @@ def spring_from_classpath(suite, expected):
     return found
 
 
-def collect_reports(root, started_ns, major, spring):
+def collect_reports(root, started_ns, major, spring, retained=None):
     """Require fresh, coherent reports from every expected module."""
     totals = dict(tests=0, failures=0, errors=0, skipped=0)
     modules, problems = {}, []
+    report_bytes = 0
+    retained_cases = 0
     for module in MODULES:
         module_totals = {name: 0 for name in totals}
         reports = []
         for path in sorted((root / module / "target/surefire-reports").glob("TEST-*.xml")):
-            if path.stat().st_mtime_ns < started_ns:
-                problems.append(f"{module}: stale report {path.name}")
-                continue
             try:
-                suite = ET.parse(path).getroot()
+                timestamp = path.stat().st_mtime_ns
+                if timestamp < started_ns:
+                    raise ValueError("stale report")
+                raw = None
+                if retained is None:
+                    suite = ET.parse(path).getroot()
+                else:
+                    if (path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_REPORT
+                            or len(retained) >= MAX_SUITES):
+                        raise ValueError("Retained report limit or nonregular source")
+                    with path.open("rb") as stream:
+                        raw = stream.read(MAX_REPORT + 1)
+                    report_bytes += len(raw)
+                    if len(raw) > MAX_REPORT or report_bytes > MAX_RAW_REPORTS:
+                        raise ValueError("Retained report byte limit")
+                    if path.stat().st_mtime_ns != timestamp:
+                        raise ValueError("Report changed during capture")
+                    suite = ET.fromstring(raw)
                 if suite.tag != "testsuite":
                     raise ValueError("Unexpected test report format")
                 counts = {name: int(suite.attrib[name]) for name in totals}
@@ -100,11 +118,18 @@ def collect_reports(root, started_ns, major, spring):
                 if runtime is None or java_major(runtime.attrib["value"]) != major:
                     raise ValueError("Unexpected or absent test JVM version")
                 observed = spring_from_classpath(suite, spring) if module == "bridge-integration-tests" else None
+                row = {"path": path.relative_to(root).as_posix(),
+                       "sha256": digest(path) if raw is None else hashlib.sha256(raw).hexdigest(),
+                       "java_version": runtime.attrib["value"], **counts,
+                       "spring_boot_classpath_versions": observed}
+                if retained is not None:
+                    retained_cases += len(cases)
+                    if retained_cases > MAX_CASES:
+                        raise ValueError("Retained testcase count limit")
+                    retained.append(capture_suite(row, timestamp, cases))
                 for name in totals:
                     module_totals[name] += counts[name]
-                reports.append({"path": path.relative_to(root).as_posix(),
-                                "sha256": digest(path), "java_version": runtime.attrib["value"],
-                                **counts, "spring_boot_classpath_versions": observed})
+                reports.append(row)
             except (ET.ParseError, OSError, ValueError, KeyError) as error:
                 problems.append(f"{module}/{path.name}: {error}")
         if not reports or module_totals["tests"] <= module_totals["skipped"]:
@@ -139,6 +164,8 @@ def main(argv=None):
     parser.add_argument("--local-repository", type=Path, help="explicit Maven local repository")
     parser.add_argument("--spring", help="Spring Boot release version; otherwise use root POM default")
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--retain-evidence", action="store_true",
+                        help="retain private sanitized suite evidence and exact build JARs for offline matrix review")
     parser.add_argument("--output", required=True, type=Path, help="new evidence directory outside the checkout")
     args = parser.parse_args(argv)
     output = args.output.resolve()
@@ -157,7 +184,7 @@ def main(argv=None):
         env["JAVA_HOME"] = str(home)
         env["PATH"] = str(executable.parent) + os.pathsep + env.get("PATH", "")
     try:
-        output.mkdir(parents=True, exist_ok=False)
+        output.mkdir(mode=0o700, parents=True, exist_ok=False)
     except OSError as error:
         parser.error(f"cannot reserve new evidence directory: {error}")
 
@@ -215,7 +242,9 @@ def main(argv=None):
             build_started_ns = time.time_ns()
             metadata["exit_code"] = subprocess.run(command, cwd=ROOT, env=env,
                                                    stdout=log, stderr=subprocess.STDOUT).returncode
-        totals, modules, problems = collect_reports(ROOT, build_started_ns, args.jdk, metadata["spring_boot_version"])
+        retained = [] if args.retain_evidence else None
+        totals, modules, problems = collect_reports(ROOT, build_started_ns, args.jdk,
+                                                    metadata["spring_boot_version"], retained)
         metadata.update(totals=totals, modules=modules, problems=problems)
         if metadata["exit_code"] != 0:
             metadata["problems"].append("Maven clean verify failed")
@@ -224,6 +253,10 @@ def main(argv=None):
             hashes = artifact_hashes(ROOT, version, build_started_ns)
             metadata.update(project_version=version, artifacts=hashes, build_started_ns=build_started_ns)
             (output / "SHA256SUMS").write_text(manifest(hashes), encoding="utf-8")
+            if retained is not None:
+                metadata["snapshot"] = retain_snapshot(ROOT, output, hashes, retained, build_started_ns)
+                if source() != metadata["source"]:
+                    raise ValueError("Source identity changed during retained baseline")
             metadata["status"] = "PASSED"
     except (OSError, ValueError, subprocess.SubprocessError, ET.ParseError) as error:
         metadata["problems"].append(str(error))
