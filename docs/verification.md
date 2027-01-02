@@ -121,3 +121,24 @@ Keep the JSON with the CLI digest, source commit, JVM build, host and storage
 details for comparisons on equivalent machines. The heap limit is not measured
 peak usage. Results are not cold CLI latency, a production workload or a
 hardware-independent performance threshold.
+
+## Offline shaded CLI software bill of materials
+
+Run after the local preflight above, before cleaning the build. Use the
+Maven cache used for the build, the actual source version in place of VERSION,
+and a new output file outside the checkout:
+
+    python3 -B scripts/cli_sbom.py --version VERSION --evidence ../jb-final --cache ~/.m2/repository --output ../bridge-cli.cdx.json
+
+This emits a CycloneDX 1.6 JSON inventory of the executable CLI, identified
+by its Maven classifier, source commit and SHA-256. It lists the thin CLI,
+core and three ASM inputs with their digests. It checks every non-directory
+entry against the exact union of the inputs, except for manifests rewritten
+by shading and the pinned ASM module descriptors omitted by the shader.
+Unattributed, modified, missing and duplicate payload entries block output.
+An ASM upgrade requires independently reviewing the pinned versions and hashes.
+
+This is a local consistency check on trusted build artifacts. It does not
+authenticate the publisher, scan for vulnerabilities or cover the build
+toolchain, JDK, plugins, optional workbench, or user-supplied archives.
+Do not ship an SBOM generated from another commit or JDK build.
