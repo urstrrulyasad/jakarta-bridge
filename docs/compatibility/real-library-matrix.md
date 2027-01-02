@@ -555,3 +555,23 @@ added the independently pinned
 with the same transformed archive SHA-256 and the no-target negative control
 still failing. This does not change the default matrix or establish closure
 over the broker's companion libraries.
+
+### Exact TLS request attribute names
+
+The [Jakarta Servlet 6.1 specification, section 3.11](https://jakarta.ee/specifications/servlet/6.1/jakarta-servlet-spec-6.1)
+defines the TLS session identifier and the request attribute providing the
+client certificate chain. The source namespace spelling of the certificate
+attribute is also identified in the [Servlet 4.0 API](https://jakarta.ee/specifications/servlet/4.0/apidocs/javax/servlet/servletrequest);
+the [Tomcat migration diff](https://lists.apache.org/thread/5k3rqt1wzdmro75bc3sophs9mm8gyw57)
+confirms the legacy and migrated spellings of both attributes. Exact string
+keys `javax.servlet.request.X509Certificate` and
+`javax.servlet.request.ssl_session_id` map to the corresponding Jakarta
+strings and are not treated as binary type names. Prefixes, suffixes, slash
+forms and real JVM type descriptors receive no new exemption.
+
+Static review of the pinned Spring Web 5.3.39 archive identified both
+keys as direct inputs to HttpServletRequest.getAttribute in the reactive
+ServletServerHttpRequest class. The artifact remains blocked before transformation by an
+independent custom-exception diagnostic; no primary outcome is promoted.
+The removed Servlet `HttpServletResponseWrapper.setStatus(int,String)`
+method also remains a compatibility issue, not an attribute name.
