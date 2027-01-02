@@ -445,6 +445,137 @@
         "Missing Jakarta interface: jakarta/validation/Validator",
         "Missing Jakarta interface: jakarta/validation/ValidatorFactory"
       ]
+    },
+    {
+      "coordinate": "org.springframework:spring-orm:5.3.39",
+      "ee10": {
+        "status": "linkage_pass",
+        "missing": []
+      },
+      "ee11": {
+        "status": "linkage_fail",
+        "missing": [
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/MutablePersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getQualifierAnnotationNames()Ljava/util/List;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/MutablePersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getScopeAnnotationName()Ljava/lang/String;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/SpringPersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getQualifierAnnotationNames()Ljava/util/List;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/SpringPersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getScopeAnnotationName()Ljava/lang/String;"
+        ]
+      },
+      "missingTargetFindings": [
+        "Missing Jakarta class: jakarta/persistence/Converter",
+        "Missing Jakarta class: jakarta/persistence/Embeddable",
+        "Missing Jakarta class: jakarta/persistence/Entity",
+        "Missing Jakarta class: jakarta/persistence/EntityExistsException",
+        "Missing Jakarta class: jakarta/persistence/EntityManager",
+        "Missing Jakarta class: jakarta/persistence/EntityManagerFactory",
+        "Missing Jakarta class: jakarta/persistence/EntityNotFoundException",
+        "Missing Jakarta class: jakarta/persistence/EntityTransaction",
+        "Missing Jakarta class: jakarta/persistence/LockTimeoutException",
+        "Missing Jakarta class: jakarta/persistence/MappedSuperclass",
+        "Missing Jakarta class: jakarta/persistence/NoResultException",
+        "Missing Jakarta class: jakarta/persistence/NonUniqueResultException",
+        "Missing Jakarta class: jakarta/persistence/OptimisticLockException",
+        "Missing Jakarta class: jakarta/persistence/ParameterMode",
+        "Missing Jakarta class: jakarta/persistence/Persistence",
+        "Missing Jakarta class: jakarta/persistence/PersistenceContext",
+        "Missing Jakarta class: jakarta/persistence/PersistenceContextType",
+        "Missing Jakarta class: jakarta/persistence/PersistenceException",
+        "Missing Jakarta class: jakarta/persistence/PersistenceProperty",
+        "Missing Jakarta class: jakarta/persistence/PersistenceUnit",
+        "Missing Jakarta class: jakarta/persistence/PessimisticLockException",
+        "Missing Jakarta class: jakarta/persistence/Query",
+        "Missing Jakarta class: jakarta/persistence/QueryTimeoutException",
+        "Missing Jakarta class: jakarta/persistence/RollbackException",
+        "Missing Jakarta class: jakarta/persistence/SharedCacheMode",
+        "Missing Jakarta class: jakarta/persistence/StoredProcedureQuery",
+        "Missing Jakarta class: jakarta/persistence/SynchronizationType",
+        "Missing Jakarta class: jakarta/persistence/TransactionRequiredException",
+        "Missing Jakarta class: jakarta/persistence/ValidationMode",
+        "Missing Jakarta class: jakarta/persistence/spi/ClassTransformer",
+        "Missing Jakarta class: jakarta/persistence/spi/PersistenceProvider",
+        "Missing Jakarta class: jakarta/persistence/spi/PersistenceUnitInfo",
+        "Missing Jakarta class: jakarta/persistence/spi/PersistenceUnitTransactionType",
+        "Missing Jakarta class: jakarta/servlet/FilterChain",
+        "Missing Jakarta class: jakarta/servlet/ServletContext",
+        "Missing Jakarta class: jakarta/servlet/ServletException",
+        "Missing Jakarta class: jakarta/servlet/ServletRequest",
+        "Missing Jakarta class: jakarta/servlet/ServletResponse",
+        "Missing Jakarta class: jakarta/servlet/http/HttpServletRequest",
+        "Missing Jakarta class: jakarta/servlet/http/HttpServletResponse",
+        "Missing Jakarta class: jakarta/transaction/Synchronization",
+        "Missing Jakarta class: jakarta/transaction/SystemException",
+        "Missing Jakarta class: jakarta/transaction/Transaction",
+        "Missing Jakarta class: jakarta/transaction/TransactionManager",
+        "Missing Jakarta class: jakarta/transaction/TransactionSynchronizationRegistry",
+        "Missing Jakarta class: jakarta/transaction/UserTransaction",
+        "Missing Jakarta interface: jakarta/persistence/spi/PersistenceUnitInfo"
+      ]
+    },
+    {
+      "coordinate": "org.springframework:spring-orm:3.2.18.RELEASE",
+      "ee10": {
+        "status": "linkage_fail",
+        "missing": [
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/MutablePersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getSharedCacheMode()Ljakarta/persistence/SharedCacheMode;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/MutablePersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getValidationMode()Ljakarta/persistence/ValidationMode;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/SpringPersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getSharedCacheMode()Ljakarta/persistence/SharedCacheMode;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/SpringPersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getValidationMode()Ljakarta/persistence/ValidationMode;"
+        ]
+      },
+      "ee11": {
+        "status": "linkage_fail",
+        "missing": [
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/MutablePersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getQualifierAnnotationNames()Ljava/util/List;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/MutablePersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getScopeAnnotationName()Ljava/lang/String;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/MutablePersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getSharedCacheMode()Ljakarta/persistence/SharedCacheMode;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/MutablePersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getValidationMode()Ljakarta/persistence/ValidationMode;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/SpringPersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getQualifierAnnotationNames()Ljava/util/List;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/SpringPersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getScopeAnnotationName()Ljava/lang/String;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/SpringPersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getSharedCacheMode()Ljakarta/persistence/SharedCacheMode;",
+          "Unresolved Jakarta callback: org/springframework/orm/jpa/persistenceunit/SpringPersistenceUnitInfo -> jakarta/persistence/spi/PersistenceUnitInfo.getValidationMode()Ljakarta/persistence/ValidationMode;"
+        ]
+      },
+      "missingTargetFindings": [
+        "Missing Jakarta class: jakarta/persistence/Embeddable",
+        "Missing Jakarta class: jakarta/persistence/Entity",
+        "Missing Jakarta class: jakarta/persistence/EntityExistsException",
+        "Missing Jakarta class: jakarta/persistence/EntityManager",
+        "Missing Jakarta class: jakarta/persistence/EntityManagerFactory",
+        "Missing Jakarta class: jakarta/persistence/EntityNotFoundException",
+        "Missing Jakarta class: jakarta/persistence/EntityTransaction",
+        "Missing Jakarta class: jakarta/persistence/MappedSuperclass",
+        "Missing Jakarta class: jakarta/persistence/NoResultException",
+        "Missing Jakarta class: jakarta/persistence/NonUniqueResultException",
+        "Missing Jakarta class: jakarta/persistence/OptimisticLockException",
+        "Missing Jakarta class: jakarta/persistence/Persistence",
+        "Missing Jakarta class: jakarta/persistence/PersistenceContext",
+        "Missing Jakarta class: jakarta/persistence/PersistenceContextType",
+        "Missing Jakarta class: jakarta/persistence/PersistenceException",
+        "Missing Jakarta class: jakarta/persistence/PersistenceProperty",
+        "Missing Jakarta class: jakarta/persistence/PersistenceUnit",
+        "Missing Jakarta class: jakarta/persistence/Query",
+        "Missing Jakarta class: jakarta/persistence/RollbackException",
+        "Missing Jakarta class: jakarta/persistence/SharedCacheMode",
+        "Missing Jakarta class: jakarta/persistence/TransactionRequiredException",
+        "Missing Jakarta class: jakarta/persistence/ValidationMode",
+        "Missing Jakarta class: jakarta/persistence/spi/ClassTransformer",
+        "Missing Jakarta class: jakarta/persistence/spi/PersistenceProvider",
+        "Missing Jakarta class: jakarta/persistence/spi/PersistenceUnitInfo",
+        "Missing Jakarta class: jakarta/persistence/spi/PersistenceUnitTransactionType",
+        "Missing Jakarta class: jakarta/servlet/FilterChain",
+        "Missing Jakarta class: jakarta/servlet/ServletContext",
+        "Missing Jakarta class: jakarta/servlet/ServletException",
+        "Missing Jakarta class: jakarta/servlet/ServletRequest",
+        "Missing Jakarta class: jakarta/servlet/ServletResponse",
+        "Missing Jakarta class: jakarta/servlet/http/HttpServletRequest",
+        "Missing Jakarta class: jakarta/servlet/http/HttpServletResponse",
+        "Missing Jakarta class: jakarta/transaction/Synchronization",
+        "Missing Jakarta class: jakarta/transaction/SystemException",
+        "Missing Jakarta class: jakarta/transaction/Transaction",
+        "Missing Jakarta class: jakarta/transaction/TransactionManager",
+        "Missing Jakarta class: jakarta/transaction/UserTransaction",
+        "Missing Jakarta interface: jakarta/persistence/spi/PersistenceUnitInfo"
+      ]
     }
   ]
 }

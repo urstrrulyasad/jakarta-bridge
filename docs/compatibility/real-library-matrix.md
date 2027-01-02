@@ -48,14 +48,15 @@ application-level validation for production.
 Using JDK 21, the 0.2.0 source CLI and the API versions in the manifest,
 53 artifact versions were inspected:
 
-- 41 blocked before transformation (for example, unsupported archive
+- 39 blocked before transformation (for example, unsupported archive
   layouts, legacy manifest/resource references, or ambiguous strings).
 - 5 contained no selected legacy namespace mappings.
-- 3 transformed and rescanned but failed static Jakarta linkage: Spring WebMVC
-  5.3.39 and Spring Context 5.3.39 / 3.2.18.RELEASE. See descriptor and logging
-  support below.
-- 4 transformed, rescanned and passed static Jakarta linkage: commons-fileupload
-  1.1, commons-email 1.0, commons-chain 1.1 and Spring WebMVC 3.2.18.RELEASE. The harness requires every
+- 4 transformed and rescanned but failed static Jakarta linkage: Spring WebMVC
+  5.3.39, Spring Context 5.3.39 / 3.2.18.RELEASE and Spring ORM
+  3.2.18.RELEASE. See descriptor and diagnostic support below.
+- 5 transformed, rescanned and passed static Jakarta linkage: commons-fileupload
+  1.1, commons-email 1.0, commons-chain 1.1, Spring WebMVC 3.2.18.RELEASE
+  and Spring ORM 5.3.39. The harness requires every
   transformed row to fail verification with nonempty findings when all target APIs
   are omitted.
 
@@ -221,7 +222,7 @@ independently selected API sets:
   meta-dependencies are not class providers. No transitive dependency
   resolution or runtime implementation is attempted.
 
-Populate the local Maven-layout cache with these exact coordinates and the four
+Populate the local Maven-layout cache with these exact coordinates and the six
 existing Spring JARs from the primary manifest using your trusted artifact
 repository. Build the source candidate CLI first. With JDK 21 or 17 and
 Python 3.11+, run the optional comparison completely offline:
@@ -261,6 +262,8 @@ Recorded JDK 21 comparison with these exact pins:
 | WebMVC 3.2.18.RELEASE | Pass (0 findings) | Fail (3 findings) |
 | Context 5.3.39 | Fail (2 findings) | Fail (7 findings) |
 | Context 3.2.18.RELEASE | Fail (7 findings) | Fail (12 findings) |
+| ORM 5.3.39 | Pass (0 findings) | Fail (4 findings) |
+| ORM 3.2.18.RELEASE | Fail (4 findings) | Fail (8 findings) |
 
 Both WebMVC builds lack the obsolete JSP VariableResolver API and references
 to JAXB types on the selected EE 11 classpath; 5.3.39 additionally lacks the
@@ -275,4 +278,38 @@ whether they are appropriate.
 The manifest guards the exact sorted missing-finding lists, even for the
 no-target negative controls, rather than only counts. A finding changing
 to a different error fails the regression comparison. All eight platform
-outcomes and the four output hashes were independently reproduced on JDK 21.
+outcomes and the four original output hashes were independently reproduced on JDK 21;
+the four additional ORM platform outcomes, their negative controls and both
+output hashes were then measured on JDK 21 and pinned under the same rules.
+
+### Bracketed exception diagnostic names and query timeout
+
+A bracketed exact legacy binary type name in an LDC is supported only in a
+bounded, directly verified exception-message construction. The literal is the
+last append(String) argument of a fresh StringBuilder, following only a
+limited straight-line chain of ordinary append calls. Its result is immediately
+fed to a fresh standard exception constructor and thrown. The same class
+must independently contain the exact standalone reflective name or class
+literal. The rule does not match whole messages, runtime string consumers,
+stored or reused builders, intervening calls or branches, non-terminal appends,
+custom exceptions, unproven type names, or other uses of the same string.
+It does not synthesize a method or remove a linkage check.
+
+For Spring ORM 5.3.39 and 3.2.18.RELEASE, static disassembly confirms this
+pattern around the EntityManagerFactory exception diagnostic. The actual
+query timeout value in both JARs is passed to Query.setHint(String,Object).
+The exact standard query hint `javax.persistence.query.timeout` is mapped to
+`jakarta.persistence.query.timeout` as a string key rather than being
+interpreted as a missing class. Its legacy spelling is documented in
+[Oracle's JPA QueryHints API reference](https://docs.oracle.com/en/middleware/fusion-middleware/toplink/14.1.2/java-reference/org/eclipse/persistence/config/QueryHints.html);
+the new spelling and namespace change are specified in
+[Jakarta Persistence 3.1](https://jakarta.ee/specifications/persistence/3.1/jakarta-persistence-spec-3.1.html).
+Near misses, prefixes/suffixes, internal names, arrays and JVM descriptors
+remain subject to ordinary linkage checks.
+
+Both real ORM artifacts now transform and rescan successfully. ORM 5.3.39
+passes static linkage with the pinned primary APIs and the EE 10 set;
+ORM 3.2.18.RELEASE fails on four genuine PersistenceUnitInfo callbacks with
+those API sets. Under EE 11 the newer PersistenceUnitInfo qualifier/scope
+callbacks create four additional findings for each artifact. Both negative
+controls still fail; no target API or callback is fabricated or suppressed.
