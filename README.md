@@ -63,6 +63,10 @@ Record both digests from a successful migration and retain the original.
 the migrated output. For evidence from a local build, use the
 [verification script](docs/verification.md).
 
+## Optional local workbench
+
+[Open the workbench guide](workbench/README.md) for browser-based JAR scans, static Maven and Gradle declaration review, and offline report exports. This is a development feature, not part of the published 0.1.0 artifacts.
+
 ## Compatibility
 Java 17 is the target bytecode baseline. The project uses ASM 9.11.1 for class-file transformation; it has no Spring runtime dependency. The CI matrix tests Java 17 and 21 with the following Spring Boot patch releases:
 | Spring Boot | Target |
