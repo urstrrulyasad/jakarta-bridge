@@ -290,6 +290,9 @@ public final class JakartaBridge {
                     else diagnosticNode.accept(remapper);
                     if (!local.isEmpty()) { data = writer.toByteArray(); changed++; mappings.addAll(local); }
                 } catch (RuntimeException e) { blockers.add("Invalid/unsupported class: " + name + " (" + e.getClass().getSimpleName() + ")"); }
+            } else if (ActiveMqFactoryDescriptor.matches(name)) {
+                if (!ActiveMqFactoryDescriptor.valid(data))
+                    blockers.add("Unsupported ActiveMQ FactoryFinder descriptor: " + name);
             } else if (name.startsWith(ServiceDescriptor.PREFIX)) {
                 String service = name.substring(ServiceDescriptor.PREFIX.length());
                 if (!NamespaceRules.validBinaryName(service)) {

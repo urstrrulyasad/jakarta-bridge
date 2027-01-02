@@ -45,13 +45,14 @@ application-level validation for production.
 
 ## Recorded baseline
 
-Using JDK 21, the 0.2.0 source CLI and the API versions in the manifest,
+Using the 0.2.0 source CLI on JDK 17 and the API versions in the manifest,
 53 artifact versions were inspected:
 
-- 38 blocked before transformation (for example, unsupported archive
+- 37 blocked before transformation (for example, unsupported archive
   layouts, legacy manifest/resource references, or ambiguous strings).
 - 5 contained no selected legacy namespace mappings.
-- 5 transformed and rescanned but failed static Jakarta linkage: Spring WebMVC
+- 6 transformed and rescanned but failed static Jakarta linkage: ActiveMQ Broker
+  5.18.6, Spring WebMVC
   5.3.39, Spring Context 5.3.39 / 3.2.18.RELEASE, Spring ORM
   3.2.18.RELEASE and Spring TX 5.3.39. See descriptor and diagnostic support below.
 - 5 transformed, rescanned and passed static Jakarta linkage: commons-fileupload
@@ -520,3 +521,33 @@ without residual mappings, and passed linkage against the pinned
 Persistence 3.1.0 target. Verification without that target failed with
 missing Jakarta class findings, as expected. This checks static
 migration and linkage, not provider or database runtime behavior.
+
+
+### ActiveMQ FactoryFinder properties
+
+The flat Java ServiceLoader descriptor grammar does not apply to ActiveMQ
+FactoryFinder paths under `META-INF/services/org/apache/activemq/`. The scanner
+recognizes only bounded literal factory keys under the observed broker, groups,
+transport, transport/discoveryagent, transport/logwriters and wireformat
+families. The contents must be a single literal
+`class=org.apache.activemq.…` property, optional ASCII comments/blank lines, and
+no escapes, continuations, duplicate/unknown properties or mapped legacy
+references. Those bytes are preserved exactly. Other service paths still use
+the existing strict Java service rules; unsupported FactoryFinder descriptors
+are blockers. FactoryFinder's optional implementation availability and
+runtime behavior are not certified by this check.
+
+The real pinned ActiveMQ broker 5.18.6 now transforms 78 classes, rescans
+without legacy mappings and fails static linkage with 35 missing Jakarta JMS
+class/interface findings against the unchanged primary API set, which does
+not include JMS. ActiveMQ client 5.18.6 remains blocked by its versioned
+OSGi JMS import and manifest references; pool 5.18.6 retains additional
+transaction and embedded POM blockers. None of these are runtime approvals.
+
+A separate JDK 17 static comparison reused the exact same primary APIs and
+added the independently pinned
+`jakarta.jms:jakarta.jms-api:3.1.0` from
+[platform-matrix.json](platform-matrix.json). All 35 missing findings disappeared,
+with the same transformed archive SHA-256 and the no-target negative control
+still failing. This does not change the default matrix or establish closure
+over the broker's companion libraries.
