@@ -36,6 +36,8 @@ if [ -n "$(find repo ! -type f ! -type d -print -quit)" ] || [ -e repo/example/b
     echo 'Copied repository contains links/special files or reserved fixture coordinates'; exit 1
 fi
 unset MAVEN_ARGS
+mkdir private-tmp
+export MAVEN_OPTS="${MAVEN_OPTS:-} -Djava.io.tmpdir=$WORK/private-tmp"
 mkdir -p src/javax/servlet src/jakarta/servlet src/example legacy-api modern-api legacy output
 cat >src/javax/servlet/ServletRequest.java <<'JAVA'
 package javax.servlet;
@@ -73,6 +75,10 @@ install_fixture() {
 POM
 }
 install_fixture legacy legacy.jar
+# A real alternative version available to Maven mediation.
+mkdir repo/example/bridge-fixture/legacy/2
+cp wrapper.jar repo/example/bridge-fixture/legacy/2/legacy-2.jar
+sed 's/<version>1<\//<version>2<\//' repo/example/bridge-fixture/legacy/1/legacy-1.pom >repo/example/bridge-fixture/legacy/2/legacy-2.pom
 install_fixture legacy-copy legacy.jar
 install_fixture modern modern.jar
 install_fixture broken broken.jar
@@ -91,6 +97,12 @@ cat >pom.xml <<POM
   </dependencies></profile>
   <profile><id>test-api</id><dependencies>
     <dependency><groupId>example.bridge-fixture</groupId><artifactId>modern</artifactId><version>1</version><scope>test</scope></dependency>
+  </dependencies></profile>
+  <profile><id>mediated</id><dependencies>
+    <dependency><groupId>example.bridge-fixture</groupId><artifactId>legacy</artifactId><version>2</version></dependency>
+  </dependencies></profile>
+  <profile><id>duplicate</id><dependencies>
+    <dependency><groupId>example.bridge-fixture</groupId><artifactId>legacy-copy</artifactId><version>1</version><scope>compile</scope></dependency>
   </dependencies></profile>
   <profile><id>broken</id><dependencies>
     <dependency><groupId>example.bridge-fixture</groupId><artifactId>broken</artifactId><version>1</version></dependency>
@@ -148,6 +160,29 @@ output="$(sha256sum output/migrated.jar)"
 fail repeated.log 'Output already exists' -Pprovided-api "${GOAL}:migrate" -DjakartaBridge.input=legacy.jar -DjakartaBridge.output=output/migrated.jar
 fail verify-missing.log 'Static Jakarta linkage check failed' "${GOAL}:verify" -DjakartaBridge.input=output/migrated.jar
 fail verify-test-only.log 'Static Jakarta linkage check failed' -Ptest-api validate "${GOAL}:verify" -DjakartaBridge.input=output/migrated.jar
+# Select the exact transitive artifact by its scan coordinate and reviewed digest.
+pin="$(sha256sum legacy.jar | cut -d' ' -f1)"
+selected=(-DjakartaBridge.inputCoordinate=example.bridge-fixture:legacy:jar::1 "-DjakartaBridge.inputSha256=$pin")
+select_goal=("${GOAL}:migrate" -DjakartaBridge.output=output/selected.jar)
+fail selected-pin.log 'reviewed jakartaBridge.inputSha256 required' -Pprovided-api "${select_goal[@]}" -DjakartaBridge.inputCoordinate=example.bridge-fixture:legacy:jar::1
+fail selected-hash.log 'Resolved input SHA-256 differs' -Pprovided-api "${select_goal[@]}" -DjakartaBridge.inputCoordinate=example.bridge-fixture:legacy:jar::1 "-DjakartaBridge.inputSha256=$(printf '0%.0s' {1..64})"
+fail selected-version.log 'Input coordinate is not one resolved production JAR' -Pprovided-api "${select_goal[@]}" -DjakartaBridge.inputCoordinate=example.bridge-fixture:legacy:jar::2 "-DjakartaBridge.inputSha256=$pin"
+fail selected-mediated.log 'Input coordinate is not one resolved production JAR' -Pprovided-api,mediated "${select_goal[@]}" "${selected[@]}"
+fail selected-classifier.log 'Input coordinate is not one resolved production JAR' -Pprovided-api "${select_goal[@]}" -DjakartaBridge.inputCoordinate=example.bridge-fixture:legacy:jar:extra:1 "-DjakartaBridge.inputSha256=$pin"
+fail selected-test.log 'Input coordinate is not one resolved production JAR' -Pprovided-api validate "${select_goal[@]}" -DjakartaBridge.inputCoordinate=example.bridge-fixture:legacy-copy:jar::1 "-DjakartaBridge.inputSha256=$pin"
+fail selected-both.log 'Choose jakartaBridge.input or jakartaBridge.inputCoordinate' -Pprovided-api "${select_goal[@]}" "${selected[@]}" -DjakartaBridge.input=legacy.jar
+fail selected-duplicate.log 'Original resolved input remains on production target classpath' -Pprovided-api,duplicate "${select_goal[@]}" "${selected[@]}"
+fail selected-test-api.log 'Static Jakarta linkage check failed' -Ptest-api validate "${select_goal[@]}" "${selected[@]}"
+test ! -e output/selected.jar
+run -Pprovided-api "${select_goal[@]}" "${selected[@]}" >selected.log
+grep -Fq "Resolved input example.bridge-fixture:legacy:jar::1 SHA-256 $pin (compile; dependency graph unchanged)" selected.log
+test "$(sha256sum output/selected.jar | cut -d' ' -f1)" = "$(sha256sum output/migrated.jar | cut -d' ' -f1)"
+selected_hash="$(sha256sum output/selected.jar)"
+fail selected-overwrite.log 'Output already exists' -Pprovided-api "${select_goal[@]}" "${selected[@]}"
+test "$selected_hash" = "$(sha256sum output/selected.jar)"
+if find private-tmp -type d -name 'jb-maven-resolved-*' | grep -q .; then
+    echo 'Resolved input snapshot not cleaned up'; exit 1
+fi
 test "$before" = "$(sha256sum legacy.jar)"
 test "$pom_before" = "$(sha256sum pom.xml)"
 test "$cache_before" = "$(sha256sum repo/example/bridge-fixture/legacy/1/legacy-1.jar)"
