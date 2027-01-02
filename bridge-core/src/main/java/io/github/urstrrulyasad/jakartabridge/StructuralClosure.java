@@ -42,10 +42,29 @@ public final class StructuralClosure {
         public boolean passed() { return missing.isEmpty() && duplicates.isEmpty(); }
     }
 
+    /** A declared factory implementation, separately attributed from bytecode references. */
+    public record FactoryReference(int archive, String descriptor, String implementation,
+                                   List<Integer> providerArchives, String status) {
+        public FactoryReference { providerArchives = List.copyOf(providerArchives); }
+    }
+
+    public record FactoryResult(Result structural, List<FactoryReference> factories) {
+        public FactoryResult { factories = List.copyOf(factories); }
+        public boolean factoryPassed() { return factories.stream().allMatch(f -> f.status().equals("present")); }
+        public boolean passed() { return structural.passed() && factoryPassed(); }
+    }
+
+    private record FactoryDeclaration(int archive, String descriptor, String implementation) {}
+
     private record Snapshot(Path path, String digest) {}
     private StructuralClosure() {}
 
-    public static Result inspect(List<Path> paths) throws IOException {
+    public static Result inspect(List<Path> paths) throws IOException { return inspect(paths, false).structural(); }
+
+    /** Explicitly require all recognized ActiveMQ factory declarations, even optional plugins. */
+    public static FactoryResult inspectFactories(List<Path> paths) throws IOException { return inspect(paths, true); }
+
+    private static FactoryResult inspect(List<Path> paths, boolean factories) throws IOException {
         if (paths.isEmpty() || paths.size() > MAX_JARS) throw new IOException("Closure JAR count limit");
         List<Snapshot> snapshots = new ArrayList<>();
         Set<Path> seenPaths = new HashSet<>();
@@ -73,6 +92,8 @@ public final class StructuralClosure {
                 expanded += entry.data().length;
                 if (expanded > MAX_EXPANDED) throw new IOException("Closure expanded archive size limit");
                 validateLayout(entry);
+                if (factories && ActiveMqFactoryDescriptor.matches(entry.name()))
+                    inventory.addFactory(i + 1, entry);
                 if (!entry.name().endsWith(".class")) continue;
                 if (entry.name().equals("module-info.class")) {
                     // Classpath scope only: module declarations are not class providers or access proof.
@@ -97,7 +118,7 @@ public final class StructuralClosure {
             if (!file.digest().equals(JakartaBridge.sha256(file.path())))
                 throw new IOException("Closure input changed during scan");
         }
-        Result result = inventory.finish(inputs, new Platform());
+        FactoryResult result = inventory.finish(inputs, new Platform());
         for (Snapshot file : snapshots)
             if (!file.digest().equals(JakartaBridge.sha256(file.path())))
                 throw new IOException("Closure input changed during comparison");
@@ -156,6 +177,19 @@ public final class StructuralClosure {
         final Map<String, List<Integer>> definitions = new TreeMap<>();
         final Map<String, Set<Origin>> references = new TreeMap<>();
         int classes, edges;
+        final List<FactoryDeclaration> factoryDeclarations = new ArrayList<>();
+        long factoryCharacters;
+
+        void addFactory(int archive, Archive.Entry entry) throws IOException {
+            String implementation = ActiveMqFactoryDescriptor.implementation(entry.data());
+            if (implementation == null) throw new IOException("Unsupported ActiveMQ factory descriptor: " + entry.name());
+            String internal = implementation.replace('.', '/');
+            validateType(internal);
+            if (edges + factoryDeclarations.size() >= MAX_EDGES || (factoryCharacters += entry.name().length()
+                    + internal.length() + 32L) > MAX_REPORT_CHARS)
+                throw new IOException("Factory descriptor report limit");
+            factoryDeclarations.add(new FactoryDeclaration(archive, entry.name(), internal));
+        }
 
         void add(String name, int archive, byte[] data) throws IOException {
             if (++classes > MAX_CLASSES) throw new IOException("Closure class count limit");
@@ -169,7 +203,7 @@ public final class StructuralClosure {
                         try {
                             validateType(type);
                             Set<Origin> origins = references.computeIfAbsent(type, ignored -> new HashSet<>());
-                            if (references.size() > MAX_TYPES || (origins.add(owner) && ++edges > MAX_EDGES))
+                            if (references.size() > MAX_TYPES || (origins.add(owner) && ++edges + factoryDeclarations.size() > MAX_EDGES))
                                 throw new IOException("Closure reference limit");
                         } catch (IOException e) {
                             throw new java.io.UncheckedIOException(e);
@@ -184,7 +218,7 @@ public final class StructuralClosure {
             }
         }
 
-        Result finish(List<Input> inputs, Platform platform) throws IOException {
+        FactoryResult finish(List<Input> inputs, Platform platform) throws IOException {
             List<Duplicate> duplicates = new ArrayList<>();
             Set<String> ambiguous = new HashSet<>();
             long characters = 0;
@@ -216,7 +250,20 @@ public final class StructuralClosure {
                 if (characters > MAX_REPORT_CHARS) throw new IOException("Closure report size limit");
                 missing.add(new Missing(type, origins));
             }
-            return new Result(Runtime.version().feature(), inputs, references.size(), supplied, jdk, missing, duplicates);
+            List<FactoryReference> factories = new ArrayList<>();
+            factoryDeclarations.sort(Comparator.comparingInt(FactoryDeclaration::archive)
+                    .thenComparing(FactoryDeclaration::descriptor));
+            characters += factoryCharacters;
+            for (var declaration : factoryDeclarations) {
+                String type = declaration.implementation();
+                List<Integer> providers = definitions.getOrDefault(type, List.of());
+                String status = ambiguous.contains(type) ? "ambiguous" : providers.size() == 1 ? "present" : "missing";
+                characters += providers.size() * 8L;
+                if (characters > MAX_REPORT_CHARS) throw new IOException("Closure report size limit");
+                factories.add(new FactoryReference(declaration.archive(), declaration.descriptor(), type, providers, status));
+            }
+            return new FactoryResult(new Result(Runtime.version().feature(), inputs, references.size(), supplied, jdk, missing, duplicates),
+                    factories);
         }
     }
 
