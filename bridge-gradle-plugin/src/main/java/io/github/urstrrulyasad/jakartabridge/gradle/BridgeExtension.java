@@ -11,6 +11,11 @@ public interface BridgeExtension {
     RegularFileProperty getInputJar();
     RegularFileProperty getOutputJar();
     RegularFileProperty getScanReport();
+    /** Independent inputs for the explicit structural closure task. */
+    RegularFileProperty getClosureInputJar();
+    ConfigurableFileCollection getClosureClasspath();
+    RegularFileProperty getClosureReplacesJar();
+    Property<String> getClosureReplacedSha256();
     Property<Boolean> getFailOnLegacy();
     Property<Boolean> getFailOnBlockers();
 }
