@@ -110,3 +110,10 @@ sensitive file and class names. No local parent directories are added.
   cannot inventory the file set. No complete report should be expected.
 
 The scan neither transforms archives nor verifies runtime compatibility.
+
+## Optional structural class-reference closure
+
+See [the explicit Gradle closure task](closure.md) for independent structural
+class presence checks, production companion selection, hypothetical replacement
+and an offline acceptance fixture. The existing migration and Jakarta linkage
+tasks are unchanged.

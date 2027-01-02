@@ -25,6 +25,15 @@ public final class BridgePlugin implements Plugin<Project> {
         options.getFailOnLegacy().convention(false);
         project.getPluginManager().withPlugin("java", ignored -> options.getScanClasspath()
                 .convention((Object) project.getConfigurations().getByName("runtimeClasspath")));
+        project.getPluginManager().withPlugin("java", ignored -> options.getClosureClasspath()
+                .convention((Object) project.files(project.getConfigurations().getByName("compileClasspath"),
+                        project.getConfigurations().getByName("runtimeClasspath"))));
+        project.getTasks().register("jakartaBridgeClosure", task -> {
+            task.notCompatibleWithConfigurationCache("JakartaBridge resolves explicit local artifacts at execution time");
+            task.setGroup("verification");
+            task.setDescription("Check structural class presence for the explicit input and companion JARs");
+            task.doLast(t -> ClosureCheck.run(t, options));
+        });
         project.getTasks().register("jakartaBridgeScan", task -> {
             task.notCompatibleWithConfigurationCache("JakartaBridge resolves explicit local artifacts at execution time");
             task.setGroup("verification");
