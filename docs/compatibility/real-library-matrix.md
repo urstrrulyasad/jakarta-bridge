@@ -389,3 +389,42 @@ exception blocker. Spring Web 5.3.39 still has 187 changed classes and
 inputs and produces no output. Thus primary and supplemental matrix
 outcomes remain unchanged. The descriptor-level evidence is not a runtime
 or full-archive compatibility claim.
+
+### Standard Bean Validation message bundle keys
+
+The source bridge recognizes the exact shared default message keys of the 22
+standard constraint annotations in Bean Validation 2.0.1.Final and Jakarta
+Validation 3.0.2. Their actual annotation-default values were checked
+statically in `javax.validation:validation-api:2.0.1.Final`
+(SHA-256 `9873b46df1833c9ee8f5bc1ff6853375115dadd8897bcb5a0dffb5848835ee6c`)
+and `jakarta.validation:jakarta.validation-api:3.0.2`
+(SHA-256 `291c25e6910cc6a7ebd96d4c6baebf6d7c37676c5482c2d96146e901b62c1fc9`).
+
+Within recognized `ValidationMessages.properties` and locale variants,
+only exact physical ASCII keys with an explicit separator are rewritten
+from the legacy to the Jakarta namespace. The rest of each resource,
+including translated text, escapes, expression interpolation, whitespace,
+line endings and comments, is byte-identical. Java Properties semantics
+are compared before and after under ISO-8859-1 and, when valid, UTF-8
+decoding. Duplicate/colliding keys, ambiguous continuations, escaped
+legacy keys, unknown legacy references and unsupported syntax stay
+blocked. Unrelated property file names are not given an exemption.
+
+Only the exact standard **braced** message template string, for example
+`{javax.validation.constraints.NotNull.message}`, receives special string
+mapping. An ordinary bare dotted bytecode string still receives normal
+reflective-type verification; unknown and malformed templates remain
+unsupported. Neither a JVM type descriptor nor actual validation API
+class linkage is exempted.
+
+In Hibernate Validator 6.2.5.Final, the implementation rewrote 504 exact
+standard keys across 24 actual localized bundles (an unrelated English
+bundle remained byte-identical). Static extraction and semantic comparison
+verified unchanged decoded values, unchanged property counts and identical
+bytes outside the approved keys. The real source CLI scan now reports
+23 instead of 47 blockers, with only the 24 message-bundle resource
+blockers removed. It still reports 405 changed classes and refuses raw
+archive transformation due to the remaining genuine OSGi manifest, schema,
+Maven metadata and ambiguous-string blockers. The original JAR hash is
+unchanged. No primary or supplemental compatibility outcome is altered,
+and this does not certify provider behavior or runtime compatibility.

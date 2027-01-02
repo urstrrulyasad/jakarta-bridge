@@ -272,6 +272,11 @@ public final class JakartaBridge {
                                     local.add("Persistence query hint: " + s + " -> " + hint);
                                     return hint;
                                 }
+                                String message = NamespaceRules.validationMessage(s);
+                                if (!message.equals(s)) {
+                                    local.add("Validation message key: " + s + " -> " + message);
+                                    return message;
+                                }
                                 String internal = NamespaceRules.reflectiveType(s);
                                 if (internal != null && !map(internal).equals(internal))
                                     return s.replaceFirst("javax", "jakarta");
@@ -327,6 +332,13 @@ public final class JakartaBridge {
                     && (hasLegacyResource(data) || WebFragmentDescriptor.requiresReview(data))) {
                 try {
                     data = WebFragmentDescriptor.rewrite(data, mappings);
+                    if (hasLegacyResource(data)) blockers.add("Unmapped resource reference: " + name);
+                } catch (IllegalArgumentException unsupported) {
+                    blockers.add("Unmapped resource reference: " + name);
+                }
+            } else if (ValidationMessageBundle.matches(name)) {
+                try {
+                    data = ValidationMessageBundle.rewrite(data, mappings);
                     if (hasLegacyResource(data)) blockers.add("Unmapped resource reference: " + name);
                 } catch (IllegalArgumentException unsupported) {
                     blockers.add("Unmapped resource reference: " + name);

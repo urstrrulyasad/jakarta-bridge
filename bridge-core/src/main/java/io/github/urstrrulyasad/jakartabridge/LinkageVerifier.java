@@ -112,7 +112,8 @@ public final class LinkageVerifier {
                     @Override public Object mapValue(Object v) {
                         if (v instanceof String s && !NamespaceRules.jakartaServletAttribute(s)
                                 && !NamespaceRules.jakartaManagedTaskProperty(s)
-                                && !NamespaceRules.jakartaPersistenceQueryHint(s)) {
+                                && !NamespaceRules.jakartaPersistenceQueryHint(s)
+                                && !NamespaceRules.jakartaValidationMessage(s)) {
                             String type = NamespaceRules.reflectiveType(s);
                             if (type != null && type.startsWith("jakarta/")) types.add(type);
                         }
