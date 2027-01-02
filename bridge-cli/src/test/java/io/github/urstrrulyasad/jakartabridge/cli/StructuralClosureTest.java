@@ -131,6 +131,63 @@ class StructuralClosureTest {
         try (var files = Files.list(root)) { assertEquals(3, files.count()); }
     }
 
+    private int factories(Path... inputs) {
+        List<String> args = new ArrayList<>();
+        args.add("closure-factories");
+        for (Path path : inputs) args.add(path.toString());
+        args.add("--json");
+        return cli(args.toArray(String[]::new));
+    }
+
+    @Test void explicitFactoryModeSeparatesMetadataFromStructuralReferencesAndRequiresSuppliedDefinition()
+            throws Exception {
+        String descriptor = "META-INF/services/org/apache/activemq/broker/xbean";
+        String provider = "org/apache/activemq/xbean/XBeanBrokerFactory";
+        Path input = jar("source.jar", Map.of("app/Client.class", type("app/Client", null),
+                descriptor, ("# optional plugin\r\nclass=" + provider.replace('/', '.') + "\r\n")
+                        .getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+        assertEquals(0, closure(input));
+        String ordinary = output.toString();
+        assertFalse(ordinary.contains("factoryReferences"));
+        assertFalse(ordinary.contains(provider));
+        assertEquals(1, factories(input));
+        String missing = output.toString();
+        assertTrue(missing.contains("\"structuralPassed\":true"));
+        assertTrue(missing.contains("\"factoryPassed\":false"));
+        assertTrue(missing.contains("\"closurePassed\":false"));
+        assertTrue(missing.contains("\"missing\":[],\"duplicates\":[]"));
+        assertTrue(missing.contains("\"archive\":1,\"descriptor\":\"" + descriptor +
+                "\",\"implementation\":\"" + provider + "\",\"providerArchives\":[],\"status\":\"missing\""));
+        Path companion = jar("plugin.jar", Map.of(provider + ".class", type(provider,null)));
+        String inputHash = JakartaBridge.sha256(input), companionHash = JakartaBridge.sha256(companion);
+        assertEquals(0, factories(input,companion));
+        assertTrue(output.toString().contains("\"factoryPassed\":true"));
+        assertTrue(output.toString().contains("\"providerArchives\":[2],\"status\":\"present\""));
+        Path duplicate = jar("duplicate-plugin.jar", Map.of(provider + ".class", type(provider,"java/lang/String")));
+        assertEquals(1, factories(input,companion,duplicate));
+        assertTrue(output.toString().contains("\"providerArchives\":[2, 3],\"status\":\"ambiguous\""));
+        assertEquals(inputHash, JakartaBridge.sha256(input)); assertEquals(companionHash, JakartaBridge.sha256(companion));
+    }
+
+    @Test void factoryModeRejectsMalformedRecognizedDescriptorsButDoesNotInterpretUnknownResources() throws Exception {
+        String descriptor = "META-INF/services/org/apache/activemq/broker/xbean";
+        int i = 0;
+        for (String data : List.of("class=org.apache.activemq.Plugin\nclass=org.apache.activemq.Other",
+                "class=javax.jms.Factory", "class:org.apache.activemq.Plugin",
+                "class=org.apache.activemq.Plugin\\n", "other=org.apache.activemq.Plugin")) {
+            Path input = jar("invalid-" + i++ + ".jar", Map.of("app/Client.class", type("app/Client",null),
+                    descriptor, data.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+            assertEquals(0, closure(input)); // preserve existing bytecode-only contract
+            assertEquals(2, factories(input));
+            assertTrue(output.toString().contains("\"error\":\"operation_failed\""));
+        }
+        Path unrelated = jar("unrecognized.jar", Map.of("app/Client.class", type("app/Client",null),
+                "META-INF/services/vendor.Api", "vendor.Plugin".getBytes(java.nio.charset.StandardCharsets.US_ASCII),
+                "META-INF/services/org/apache/activemq/unknown/x", "class=org.apache.activemq.Plugin".getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+        assertEquals(0, factories(unrelated));
+        assertTrue(output.toString().contains("\"factoryReferences\":[]"));
+    }
+
     @Test void unknownPlatformNamesAreNotAutomaticallySatisfied() throws Exception {
         Path input = jar("unknown.jar", Map.of("app/Client.class", client(true)));
         assertEquals(1, closure(input));

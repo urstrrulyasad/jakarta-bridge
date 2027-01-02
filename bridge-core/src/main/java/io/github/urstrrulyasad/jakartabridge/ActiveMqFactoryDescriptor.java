@@ -21,28 +21,31 @@ final class ActiveMqFactoryDescriptor {
                 && PATH.matcher(name.substring(PREFIX.length())).matches();
     }
 
-    static boolean valid(byte[] data) {
-        if (data.length == 0 || data.length > MAX_CONTENT) return false;
+    static boolean valid(byte[] data) { return implementation(data) != null; }
+
+    /** Exact validated implementation binary name, or null for unsupported bytes. */
+    static String implementation(byte[] data) {
+        if (data.length == 0 || data.length > MAX_CONTENT) return null;
         // An ASCII subset of Java Properties: literal characters and ordinary line endings only.
         for (byte value : data) {
             int c = Byte.toUnsignedInt(value);
-            if ((c < 32 || c > 126) && c != '\t' && c != '\r' && c != '\n') return false;
-            if (c == '\\') return false; // escape/continuation would require a different parser
+            if ((c < 32 || c > 126) && c != '\t' && c != '\r' && c != '\n') return null;
+            if (c == '\\') return null; // escape/continuation would require a different parser
         }
         String text = new String(data, StandardCharsets.US_ASCII).replace("\r\n", "\n");
-        if (text.indexOf('\r') >= 0 || JakartaBridge.legacyResourceText(text)) return false;
-        boolean seen = false;
+        if (text.indexOf('\r') >= 0 || JakartaBridge.legacyResourceText(text)) return null;
+        String found = null;
         for (String line : text.split("\n", -1)) {
             String trimmed = line.strip();
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
             // Properties.load accepts many aliases, separators and escaped keys; deliberately
             // accept only the observed single literal class=org.apache.activemq... form.
-            if (seen || !line.startsWith("class=")) return false;
+            if (found != null || !line.startsWith("class=")) return null;
             String implementation = line.substring("class=".length());
             if (!implementation.startsWith(IMPLEMENTATION_PREFIX)
-                    || !NamespaceRules.validBinaryName(implementation)) return false;
-            seen = true;
+                    || !NamespaceRules.validBinaryName(implementation)) return null;
+            found = implementation;
         }
-        return seen;
+        return found;
     }
 }

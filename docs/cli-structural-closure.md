@@ -87,6 +87,78 @@ The existing scan, transform, migrate and verify behaviors are unchanged.
 This command is available only in the source-built CLI, not the published
 0.1.0 preview.
 
+## Optional ActiveMQ factory descriptor presence check
+
+Use **`closure-factories`** when you want to require the implementations
+advertised by the narrowly recognized ActiveMQ FactoryFinder property
+files as well as structural bytecode references:
+
+```sh
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar closure-factories \
+  activemq-client.jar activemq-broker.jar companion.jar target-api.jar --json
+```
+
+This is a separate, opt-in mode. Ordinary `closure` and its JSON fields,
+counts, and exit codes remain bytecode-only and unchanged. The factory
+mode reuses the strict literal `class=org.apache.activemq...` descriptor
+recognition already used by the migration scanner; no arbitrary resources,
+Java ServiceLoader files, unknown FactoryFinder paths, inferred properties,
+escaping, or dynamic names are interpreted. A malformed recognized file
+refuses the operation. A valid recognized descriptor contributes a separate
+metadata reference even when the implementation class is never mentioned
+in bytecode.
+
+The report retains the ordinary structural evidence and adds:
+
+- `structuralPassed`: the ordinary closure outcome.
+- `factoryReferences`: one record per recognized descriptor, with its
+  one-based input `archive`, exact archive-relative `descriptor`, internal
+  `implementation` class name, `providerArchives` containing the actual
+  class definition, and `status` of `present`, `missing` or `ambiguous`.
+- `factoryPassed`: true only if every inspected factory name has a unique
+  definition among explicitly supplied archives (true when none are
+  recognized).
+- `closurePassed`: combined structural and factory presence outcome.
+
+This mode deliberately requires every advertised recognized factory
+implementation, including optional plugins that may never be selected by
+your application. A failure does not claim a plugin is mandatory at runtime.
+Supplying a matching class proves class-file presence only, not that the
+class is concrete, implements the required factory interface, has the
+appropriate constructor, is chosen by a resource lookup or will run.
+Classpath resource order and unrecognized factory mechanisms are outside
+the scope. Factory entries and their report text have the same bounded
+report/edge limits. No input classes are executed and no dependency is
+resolved automatically.
+
+### Pinned ActiveMQ example
+
+The original ActiveMQ Client and Broker 5.18.6 archives advertise 30
+recognized factory descriptors. With both originals and the primary
+Jakarta API fixture set supplied, 29 descriptor entries resolve to actual
+class definitions. The broker's optional `broker/xbean` entry declares
+`org.apache.activemq.xbean.XBeanBrokerFactory`, which is not present in
+the selected archives. It is not in the ordinary structural missing list,
+so this separate metadata check exposes additional evidence without
+changing bytecode-only findings. The Zeroconf factory class itself is
+present; this does not certify its transitive implementation dependencies.
+
+Run the offline regression with the existing exact
+[library matrix pins](compatibility/library-matrix.json):
+
+```sh
+python3 -B scripts/verify_factory_closure.py \
+  --cache ~/.m2/repository \
+  --cli bridge-cli/target/bridge-cli-0.2.0-all.jar \
+  --report factory-closure-report.json
+```
+
+The regression requires both modes to report identical structural inputs,
+counts, missing types and duplicates, plus the exact original archive
+and xbean descriptor attribution in factory mode. This remains a
+diagnostic on original artifacts, not an ActiveMQ migration or runtime
+compatibility certificate.
+
 ## Measured example
 
 Running the source-built command on the original Spring Web 5.3.39 JAR

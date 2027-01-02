@@ -135,7 +135,13 @@ public final class Main {
                 case "closure" -> {
                     var paths = Arrays.stream(args, 1, n).map(Path::of).toList();
                     var result = StructuralClosure.inspect(paths);
-                    printClosure(out, result, json);
+                    printClosure(out, result, null, json);
+                    yield result.passed() ? 0 : 1;
+                }
+                case "closure-factories" -> {
+                    var paths = Arrays.stream(args, 1, n).map(Path::of).toList();
+                    var result = StructuralClosure.inspectFactories(paths);
+                    printClosure(out, result.structural(), result, json);
                     yield result.passed() ? 0 : 1;
                 }
                 case "verify" -> {
@@ -171,11 +177,13 @@ public final class Main {
     }
 
     private static int usage(PrintStream err) {
-        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | pom-review INPUT.jar | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | closure INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
+        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | pom-review INPUT.jar | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | closure INPUT.jar [COMPANION.jar ...] | closure-factories INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
         return 2;
     }
 
-    private static void printClosure(PrintStream out, StructuralClosure.Result result, boolean json) {
+    private static void printClosure(PrintStream out, StructuralClosure.Result result,
+                                     StructuralClosure.FactoryResult factoryResult, boolean json) {
+        boolean passed = factoryResult == null ? result.passed() : factoryResult.passed();
         if (!json) {
             out.println("Structural class-reference closure on Java " + result.javaFeature());
             for (var input : result.inputs())
@@ -192,11 +200,21 @@ public final class Main {
                         + (duplicate.jdkModule() == null ? "" : " and JDK " + safe(duplicate.jdkModule())));
             out.println(result.passed() ? "All inspected structural class references have unique definitions."
                     : "Structural closure failed; missing or ambiguous class definitions.");
+            if (factoryResult != null) {
+                out.println("Recognized ActiveMQ factory descriptors: " + factoryResult.factories().size());
+                for (var factory : factoryResult.factories())
+                    out.println("  #" + factory.archive() + " " + safe(factory.descriptor()) + ": "
+                            + safe(factory.implementation()) + " " + factory.status() + " providers " + factory.providerArchives());
+                out.println(factoryResult.factoryPassed() ? "All inspected factory class names have unique supplied definitions."
+                        : "Factory class presence check failed.");
+                out.println("All advertised recognized factories are required in this mode, even optional plugins.");
+            }
             out.println("Read-only classpath evidence; not member linkage, module accessibility or runtime certification.");
             return;
         }
-        out.print("{\"schemaVersion\":1,\"command\":\"closure\",\"javaFeature\":" + result.javaFeature()
-                + ",\"closurePassed\":" + result.passed() + ",\"linkagePassed\":null,\"inputs\":[");
+        out.print("{\"schemaVersion\":1,\"command\":" + quote(factoryResult == null ? "closure" : "closure-factories")
+                + ",\"javaFeature\":" + result.javaFeature()
+                + ",\"closurePassed\":" + passed + ",\"linkagePassed\":null,\"inputs\":[");
         boolean first = true;
         for (var input : result.inputs()) {
             if (!first) out.print(",");
@@ -227,7 +245,22 @@ public final class Main {
                     + ",\"jdkModule\":" + (duplicate.jdkModule() == null ? "null" : quote(duplicate.jdkModule())) + "}");
             first = false;
         }
-        out.println("]}");
+        out.print("]");
+        if (factoryResult != null) {
+            out.print(",\"structuralPassed\":" + result.passed() + ",\"factoryPassed\":"
+                    + factoryResult.factoryPassed() + ",\"factoryReferences\":[");
+            first = true;
+            for (var factory : factoryResult.factories()) {
+                if (!first) out.print(",");
+                out.print("{\"archive\":" + factory.archive() + ",\"descriptor\":" + quote(factory.descriptor())
+                        + ",\"implementation\":" + quote(factory.implementation())
+                        + ",\"providerArchives\":" + factory.providerArchives()
+                        + ",\"status\":" + quote(factory.status()) + "}");
+                first = false;
+            }
+            out.print("]");
+        }
+        out.println("}");
     }
 
     private static void printComparison(PrintStream out, TargetComparison.Result result, boolean json) {
