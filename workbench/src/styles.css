@@ -182,10 +182,10 @@ code,.mono {font-family:var(--mono);font-size:.85rem}
 .plan ol {max-height:18rem;overflow:auto;padding-left:3rem}
 .plan li {padding:8px 0;border-bottom:1px solid var(--line)}
 
-.comparison {margin:16px 0;padding:16px;overflow-wrap:anywhere}
-.comparison summary {cursor:pointer;font-weight:600}
-.comparison input {max-width:100%;margin-block:8px}
-.comparison .btn {margin-block:4px}
+.comparison,.member-review {margin:16px 0;padding:16px;overflow-wrap:anywhere}
+.comparison summary,.member-review summary {cursor:pointer;font-weight:600}
+.comparison input,.member-review input {max-width:100%;margin-block:8px}
+.comparison .btn,.member-review .btn {margin-block:4px}
 .comparison-targets {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .comparison-target {min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px}
 .comparison-target p {margin-top:6px}

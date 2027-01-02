@@ -1,5 +1,5 @@
 import {PlanReview} from './PlanReview';
-import {ComparisonReview} from './ComparisonReview';
+import {ComparisonReview, MemberReview} from './ComparisonReview';
 import {PomReview} from './PomReviewPanel';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {FormEvent} from 'react';
@@ -181,6 +181,7 @@ function Dashboard({session,expired}:{session:Session;expired:()=>void}) {
     {operator && <Picker jvm={session.jvmAvailable} busy={sending||loading||!!running} submit={submit}/>}
     {operator && <PlanReview/>}
     {operator && <ComparisonReview/>}
+    {operator && <MemberReview/>}
     {operator && <PomReview/>}
     {error && <p className="notice" role="alert"><Icon name="warning"/>{error}</p>}
     <div className="panes">

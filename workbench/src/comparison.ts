@@ -9,7 +9,7 @@ function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('Invalid target comparison');
 }
 
-function fields(value: unknown, keys: string): asserts value is Record<string, unknown> {
+export function fields(value: unknown, keys: string): asserts value is Record<string, unknown> {
   check(value && typeof value === 'object' && !Array.isArray(value));
   const names = keys.split(' ');
   check(Object.keys(value).length === names.length && names.every(k => Object.hasOwn(value,k)));
@@ -51,7 +51,7 @@ function digest(value: unknown): asserts value is string {
 }
 
 // CLI emits TreeSet order (UTF-16 lexicographic), with no duplicates.
-function findings(value: unknown): string[] {
+export function findings(value: unknown): string[] {
   check(Array.isArray(value) && value.length <= maxFindings);
   const result: string[]=[];
   for (const item of value) {
@@ -81,7 +81,7 @@ function equal(left: string[], right: string[]) {
   check(left.length === right.length && left.every((item,i)=>item===right[i]));
 }
 
-function preview(rows: string[]) {
+export function preview(rows: string[]) {
   return {count: rows.length, visible: rows.slice(0,maxVisibleFindings)
     .map(item => item.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,'�'))};
 }

@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {maxComparisonBytes,parseComparison} from './comparison';
+import {parseMemberReceipt} from './memberReceipt';
 
 type Preview = ReturnType<typeof parseComparison>;
 function Group({title,group}:{title:string;group:Preview['common']}) {
@@ -23,8 +24,8 @@ function Target({name,target}:{name:string;target:Preview['left']}) {
   </div>;
 }
 
-export function ComparisonReview() {
-  const [result,setResult] = useState<Preview>();
+function useLocalPreview<T>(parse:(bytes:ArrayBuffer)=>T) {
+  const [result,setResult] = useState<T>();
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState(false);
   const reader = useRef<FileReader|null>(null);
@@ -67,7 +68,7 @@ export function ComparisonReview() {
       if (reader.current!==current) return;
       try {
         if (!(current.result instanceof ArrayBuffer)) throw new Error();
-        const preview = parseComparison(current.result);
+        const preview = parse(current.result);
         cancel();
         setResult(preview);
         setBusy(false);
@@ -80,6 +81,11 @@ export function ComparisonReview() {
     catch {fail();}
   }
 
+  return {result,busy,error,clear,read};
+}
+
+export function ComparisonReview() {
+  const {result,busy,error,clear,read}=useLocalPreview(parseComparison);
   return <details className="panel comparison">
     <summary>Review a CLI target comparison</summary>
     <p>Choose JSON from <code>compare-targets … --json</code> (v1, up to 2 MiB).
@@ -111,6 +117,37 @@ export function ComparisonReview() {
       <Group title="Only left findings" group={result.onlyLeft}/>
       <Group title="Only right findings" group={result.onlyRight}/>
       <Group title="Common findings" group={result.common}/>
+    </>}
+  </details>;
+}
+
+export function MemberReview() {
+  const {result,busy,error,clear,read}=useLocalPreview(parseMemberReceipt);
+  return <details className="panel member-review">
+    <summary>Review selected companion members</summary>
+    <p>Choose JSON from <code>verify-members … --json</code> (v1, up to 2 MiB).
+      Local preview only. Nothing is uploaded, saved or reverified.</p>
+    <input type="file" aria-label="Choose companion member JSON" disabled={busy} accept=".json,application/json"
+      onChange={event=>{
+        const file=event.currentTarget.files?.[0];
+        event.currentTarget.value='';
+        if (file) read(file);
+      }}/>
+    {busy && <p role="status">Reading member report… <button className="btn" onClick={clear}>Cancel</button></p>}
+    {error && <p role="alert">Cannot read this member report. Check its format and size.</p>}
+    {result && <>
+      <button className="btn" onClick={clear}>Clear member report</button>
+      <div className={'verdict'+(!result.passed?' warn':'')} role="status">
+        <div>
+          <h3>{!result.selected?'No matching references: compatibility unknown':
+            result.passed?'Reported pass for selected checks only':'Reported failure or unproven declaration'}</h3>
+          <p>Selected references: {result.selected} · Outside supplied companions: {result.outside}</p>
+          <p>Only Jakarta checks and direct public declarations on supplied companion owners.
+            Not full JVM linkage, migration approval or runtime certification.</p>
+          {result.outside>0 && <p className="comparison-fail">Review omitted owners against the intended classpath.</p>}
+        </div>
+      </div>
+      <Group title="Reported findings" group={result.missing}/>
     </>}
   </details>;
 }

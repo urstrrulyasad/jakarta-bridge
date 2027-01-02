@@ -115,3 +115,26 @@ parsing completeness is not migration approval or runtime certification.
 
 See [the CLI POM review guide](../docs/cli-pom-review.md) for the pinned
 real-library examples and a reproducible offline acceptance check.
+
+### Review selected companion members
+
+From the repository root, capture a local receipt for the migrated consumer
+and the companion/API JARs used by your application:
+
+```sh
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar verify-members migrated.jar companion.jar jakarta-api.jar --json > members.json
+```
+
+Sign in as operator, open **Review selected companion members**, and choose
+the JSON. Exit 1 can still produce a valid report. A zero-match report is
+unknown, not a pass. A reported pass covers the usual Jakarta checks plus
+direct public declarations on selected companion owners, not absent owners,
+inherited behavior, or runtime compatibility. Investigate references outside
+the supplied companions even on a pass. See [the CLI guide](../docs/cli-selected-members.md).
+
+The local review accepts schema v1 UTF-8 up to 2 MiB with at most 50,000
+counted references and 4096 sorted, distinct findings of up to 4096 characters
+each. Only counts, the reported outcome and up to 100 sanitized findings stay
+in memory. Findings may contain private class names. Nothing is uploaded,
+saved to history, or independently verified. Clear the report or sign out to
+discard it. Only import receipts you generated with a trusted local CLI.
