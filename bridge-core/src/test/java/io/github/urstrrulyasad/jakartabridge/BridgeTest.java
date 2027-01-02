@@ -48,6 +48,45 @@ class BridgeTest {
         assertEquals("jakarta/persistence/Entity",NamespaceRules.internalName("javax/persistence/Entity"));
         assertEquals("jakarta/annotation/Resource$AuthenticationType",NamespaceRules.internalName("javax/annotation/Resource$AuthenticationType"));
     }
+    @Test void authorizationMigrationKeepsJavaSeSecurityTypes() throws Exception {
+        String legacy = "javax/security/jacc/PolicyContext";
+        String migrated = "jakarta/security/jacc/PolicyContext";
+        var source = new ClassWriter(0);
+        source.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "example/Auth", null, "java/lang/Object", null);
+        source.visitField(Opcodes.ACC_PUBLIC, "context", "L" + legacy + ";", null, null).visitEnd();
+        source.visitField(Opcodes.ACC_PUBLIC, "subject", "Ljavax/security/auth/Subject;", null, null).visitEnd();
+        source.visitField(Opcodes.ACC_STATIC | Opcodes.ACC_FINAL, "TYPE", "Ljava/lang/String;", null,
+                "javax.security.jacc.PolicyContext").visitEnd();
+        source.visitEnd();
+        var input = jar("auth.jar", Map.of("example/Auth.class", source.toByteArray()));
+        var bridge = new JakartaBridge();
+        var verifier = new LinkageVerifier();
+        assertEquals(1, bridge.scan(input).changedClasses());
+        assertFalse(verifier.verify(input, List.of()).passed());
+
+        Path output = dir.resolve("auth-migrated.jar");
+        bridge.transform(input, output);
+        assertEquals(0, bridge.scan(output).changedClasses());
+        assertTrue(verifier.verify(output, List.of()).missing().contains("Missing Jakarta class: " + migrated));
+        var api = new ClassWriter(0);
+        api.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, migrated, null, "java/lang/Object", null);
+        api.visitEnd();
+        var cp = jar("jacc.jar", Map.of(migrated + ".class", api.toByteArray()));
+        assertTrue(verifier.verify(output, List.of(cp)).passed());
+        var fields = new HashMap<String, String>();
+        new ClassReader(Archive.read(output).get(0).data()).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override public FieldVisitor visitField(int access, String name, String descriptor,
+                                                    String signature, Object value) {
+                fields.put(name, value == null ? descriptor : value.toString());
+                return null;
+            }
+        }, 0);
+        assertEquals(Map.of("context", "L" + migrated + ";", "subject", "Ljavax/security/auth/Subject;",
+                "TYPE", "jakarta.security.jacc.PolicyContext"), fields);
+        assertEquals("javax.security.jaccidental.Type", NamespaceRules.binaryName("javax.security.jaccidental.Type"));
+        assertEquals("jakarta.security.auth.message.MessageInfo",
+                NamespaceRules.binaryName("javax.security.auth.message.MessageInfo"));
+    }
     @Test void transformerPreservesInputAndIsDeterministic() throws Exception {
         var input=jar("legacy.jar",Map.of("example/Legacy.class",legacy("javax.servlet.ServletRequest")));
         var bridge=new JakartaBridge(); var hash=JakartaBridge.sha256(input);

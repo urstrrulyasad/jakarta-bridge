@@ -9,7 +9,7 @@ public final class NamespaceRules {
     private static final List<String> MOVED = List.of(
         "activation", "batch", "decorator", "ejb", "el", "enterprise", "faces",
         "inject", "interceptor", "jms", "json", "mail", "persistence", "resource",
-        "security/auth/message", "security/enterprise", "servlet", "transaction",
+        "security/auth/message", "security/enterprise", "security/jacc", "servlet", "transaction",
         "validation", "websocket", "ws/rs", "xml/bind", "xml/soap", "xml/ws",
         "jws", "annotation/security", "annotation/sql");
     private static final Set<String> ANNOTATIONS = Set.of("PostConstruct", "PreDestroy",
