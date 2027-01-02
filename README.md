@@ -216,6 +216,7 @@ The generated POM does not preserve transitive dependency metadata. In an enterp
 - Source builds migrate Jakarta Authorization (`javax.security.jacc`) and Authentication (`javax.security.auth.message`) without changing Java SE types such as `javax.security.auth.Subject`. Supply the corresponding Jakarta APIs on the verification classpath.
 - Preserves Java SE namespaces including `javax.sql`, `javax.crypto`, `javax.net.ssl`, `javax.naming`, `javax.xml.parsers`, `javax.transaction.xa`, and annotation processing. Third-party JSR-305 annotations are not renamed.
 - Does not restore removed classes or methods, adapt Hibernate 5 to Hibernate 6/7, fix old Spring extension contracts, rewrite arbitrary XML schemas, or migrate source code. Dynamic reflective names, native code, serialized data, custom attributes and changed semantics may need manual work.
+- Source-build integration tests include a [typed API compatibility matrix](docs/api-compatibility-matrix.md) with real legacy and Jakarta API artifacts.
 - Source builds support [plain Spring Boot ConditionalOnClass metadata](docs/spring-conditions.md) for classes in the same archive. This does not convert starter registration formats.
 - Signed, modular, multi-release, nested or malformed input archives and ambiguous legacy resource references are blocked for manual review.
 
