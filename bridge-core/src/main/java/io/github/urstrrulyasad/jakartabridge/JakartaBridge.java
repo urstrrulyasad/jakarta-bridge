@@ -257,6 +257,11 @@ public final class JakartaBridge {
                                     local.add("ManagedTask property: " + s + " -> " + property);
                                     return property;
                                 }
+                                String binding = NamespaceRules.bindingProviderProperty(s);
+                                if (!binding.equals(s)) {
+                                    local.add("BindingProvider property: " + s + " -> " + binding);
+                                    return binding;
+                                }
                                 String hint = NamespaceRules.persistenceProperty(s);
                                 if (!hint.equals(s)) {
                                     local.add(("javax.persistence.query.timeout".equals(s)
