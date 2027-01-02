@@ -59,3 +59,27 @@ count duplicate entries involving that input. The preview shows decisions and
 counts only, without uploading the file or adding it to history. Clear the plan
 or sign out to discard it. This is untrusted planning data, not verification:
 no JAR is opened, migrated or executed by the preview.
+
+### Review a local CLI target comparison
+
+Run the source-build CLI on the same migrated JAR with two independent target
+API classpaths, for example:
+
+```sh
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar compare-targets migrated.jar \
+  --left target-a.jar --right target-b.jar --json > comparison.json
+```
+
+Exit status 1 is a valid comparison reporting at least one failed side.
+Sign in as operator and open **Review a CLI target comparison**. The preview
+checks schema v1, digest syntax, independent classpaths, sorted unique
+findings, both reported outcomes and the exact left/right/common partitions
+before displaying the result. SHA-256 values and file names are not retained:
+only counts and the first 100 sanitized findings per group stay in local
+component state. Reports must be UTF-8, at most 2 MiB, at most 4096 findings
+per list and 4096 characters per finding. Review the original file locally
+for undisplayed findings. The preview is never uploaded, added to history,
+stored in browser storage, or reverified; clear it or sign out to discard
+it. A reported static pass is not linkage evidence independently verified
+by the workbench, a preferred target, migration approval or runtime
+certification. Imported findings may contain private names.
