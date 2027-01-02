@@ -30,3 +30,9 @@ Inputs are synthetic, generated in the fixture and never executed. The
 legacy class's static initializer throws if loaded. These tests are
 local plugin acceptance checks, not general runtime compatibility or
 security certification. The fixture publishes nothing.
+
+## Optional structural class-reference closure
+
+See [the explicit closure goal and replacement fixture](closure.md) for a
+read-only check of a candidate plus resolved production dependency JARs.
+This is independent of the Jakarta member-linkage verifier.
