@@ -65,24 +65,20 @@ def check(cli, entry, jar, targets):
             code, transform = invoke(cli, "transform", jar, output)
             if code != 0 or digest(output) != transform["outputSha256"]:
                 raise ValueError("Transformation failed")
+            record["outputSha256"] = transform["outputSha256"]
             code, after = invoke(cli, "scan", output)
             if code != 0 or after["mappings"]:
                 raise ValueError("Output still contains mapped references")
             negative_code, negative = invoke(cli, "verify", output)
-            if negative_code != 1 or negative.get("linkagePassed") is not False:
-                raise ValueError("Missing target APIs unexpectedly passed linkage")
+            if (negative_code != 1 or negative.get("linkagePassed") is not False
+                    or not negative.get("missing")):
+                raise ValueError("Missing-target control did not fail with findings")
+            record["missingTargetRefused"] = True
             code, verify = invoke(cli, "verify", output, *targets)
             if (code == 0) != verify["linkagePassed"]:
                 raise ValueError("Inconsistent linkage result")
             record["status"] = "linkage_pass" if code == 0 else "linkage_fail"
             record["missing"] = verify["missing"]
-            if code == 0:
-                # Each pinned positive needs Jakarta APIs. A successful result
-                # without them would make the positive check inconclusive.
-                negative_code, negative = invoke(cli, "verify", output)
-                if negative_code != 1 or negative.get("linkagePassed") is not False or not negative.get("missing"):
-                    raise ValueError("Missing-target control did not fail as expected")
-                record["missingTargetRefused"] = True
     if digest(jar) != entry["sha256"]:
         raise ValueError("Input modified")
     return record
@@ -93,6 +89,64 @@ def check_entry(cli, item, targets):
         return check(cli, item[0], item[1], targets)
     except Exception as exc:
         raise ValueError(f"{item[0]['coordinate']}: {exc}") from exc
+
+
+def profile_targets(manifest, profile, cache):
+    """Replace exactly one pinned API version, never add a second API for that family."""
+    replacement = profile["replacement"]
+    old = replacement["from"]
+    new = replacement["to"]
+    old_parts = old.split(":")
+    new_parts = new["coordinate"].split(":")
+    if (not COORDINATE.fullmatch(old) or not COORDINATE.fullmatch(new["coordinate"])
+            or old_parts[:2] != new_parts[:2] or old == new["coordinate"]):
+        raise ValueError("Profile replacement must change only the API version")
+    primary = manifest["targetApis"]
+    family = old_parts[:2]
+    if sum(entry["coordinate"].split(":")[:2] == family for entry in primary) != 1:
+        raise ValueError("Profile API family must occur exactly once in primary targets")
+    if not any(entry["coordinate"] == old for entry in primary):
+        raise ValueError("Profile source coordinate is not a pinned primary API")
+    selected = [new if entry["coordinate"] == old else entry for entry in primary]
+    return [artifact(cache, entry) for entry in selected], [entry["coordinate"] for entry in selected]
+
+
+def check_profiles(cli, manifest, cache, entries, primary_results):
+    """Supplementary cases cannot alter primary records, counts, or failure expectations."""
+    libraries = {entry["coordinate"]: (entry, jar) for entry, jar in entries}
+    primary = {row["coordinate"]: row for row in primary_results}
+    reports, discrepancies, names = [], [], set()
+    for profile in manifest.get("targetProfiles", []):
+        name = profile["name"]
+        if not name or name in names:
+            raise ValueError("Profile name must be nonempty and unique")
+        names.add(name)
+        targets, coordinates = profile_targets(manifest, profile, cache)
+        rows, seen = [], set()
+        for case in profile["cases"]:
+            coordinate = case["coordinate"]
+            if coordinate in seen:
+                raise ValueError("Duplicate profile case: " + coordinate)
+            seen.add(coordinate)
+            entry, jar = libraries[coordinate]
+            original = primary[coordinate]
+            if (original["status"] != case["primaryExpected"]
+                    or sorted(original.get("missing", [])) != sorted(case["primaryMissing"])):
+                discrepancies.append(f"{name}/{coordinate}: primary linkage findings changed")
+            result = check_entry(cli, (entry, jar), targets)
+            if result["status"] != case["expected"]:
+                discrepancies.append(f"{name}/{coordinate}: {case['expected']} != {result['status']}")
+            if result["changedClasses"] != entry["changedClasses"]:
+                discrepancies.append(f"{name}/{coordinate}: changedClasses count differs")
+            if (not original.get("outputSha256")
+                    or result.get("outputSha256") != original["outputSha256"]):
+                discrepancies.append(f"{name}/{coordinate}: migrated archive digest differs")
+            if case["expected"] == "linkage_pass" and (
+                    result.get("missing") != [] or result.get("missingTargetRefused") is not True):
+                discrepancies.append(f"{name}/{coordinate}: positive linkage controls missing")
+            rows.append(result)
+        reports.append({"name": name, "targetApis": coordinates, "libraries": rows})
+    return reports, discrepancies
 
 
 def main():
@@ -114,13 +168,18 @@ def main():
             discrepancies.append(f"{entry['coordinate']}: {entry.get('expected')} != {record['status']}")
         if entry.get("changedClasses") != record["changedClasses"]:
             discrepancies.append(f"{entry['coordinate']}: changedClasses count differs")
+    profiles, profile_discrepancies = check_profiles(cli, manifest, cache, entries, result)
+    discrepancies.extend(profile_discrepancies)
     summary = {status: sum(row["status"] == status for row in result)
                for status in ("blocked", "no_mapping", "linkage_pass", "linkage_fail")}
     with args.report.open("x", encoding="utf-8") as report:
         json.dump({"schemaVersion": 1, "summary": summary, "libraries": result,
-                   "discrepancies": discrepancies}, report, indent=2)
+                   "profiles": profiles, "discrepancies": discrepancies}, report, indent=2)
         report.write("\n")
     print(json.dumps(summary))
+    for profile in profiles:
+        print(json.dumps({"profile": profile["name"],
+                          "results": {row["coordinate"]: row["status"] for row in profile["libraries"]}}))
     for issue in discrepancies:
         print(issue)
     return int(bool(discrepancies))
