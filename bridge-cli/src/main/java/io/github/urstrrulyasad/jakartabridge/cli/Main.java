@@ -4,6 +4,7 @@ import io.github.urstrrulyasad.jakartabridge.JakartaBridge;
 import io.github.urstrrulyasad.jakartabridge.LinkageVerifier;
 import io.github.urstrrulyasad.jakartabridge.MigrationPlan;
 import io.github.urstrrulyasad.jakartabridge.BundleInventory;
+import io.github.urstrrulyasad.jakartabridge.MultiReleaseInventory;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -27,6 +28,12 @@ public final class Main {
         try {
             input = Path.of(args[1]);
             return switch (args[0]) {
+                case "mr-inventory" -> {
+                    if (n != 3 || (!args[2].equals("17") && !args[2].equals("21"))) yield usage(err);
+                    var inventory = MultiReleaseInventory.inspect(input, Integer.parseInt(args[2]));
+                    printMultiRelease(out, inventory, json);
+                    yield 1;
+                }
                 case "bundle" -> {
                     if (n != 2) yield usage(err);
                     var inventory = BundleInventory.inspect(input);
@@ -131,7 +138,7 @@ public final class Main {
     }
 
     private static int usage(PrintStream err) {
-        err.println("Usage: bundle APP.jar | plan INPUT.jar [MORE.jar ...] | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] (append --json for structured output)");
+        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] (append --json for structured output)");
         return 2;
     }
 
@@ -152,6 +159,34 @@ public final class Main {
         if (digest != null) out.println("Output SHA-256: " + digest);
         if (verified) out.println("Static linkage checks passed. Run application regression tests before use.");
         else out.println(r.eligible() ? "No known layout/resource blockers (verify and test before use)." : "Manual review required.");
+    }
+
+    private static void printMultiRelease(PrintStream out, MultiReleaseInventory inventory, boolean json) {
+        var report = inventory.effectiveReport();
+        if (json) {
+            out.print("{\"schemaVersion\":1,\"command\":\"mr-inventory\",\"needsReview\":true,\"targetJava\":"
+                    + inventory.targetJava() + ",\"multiRelease\":" + inventory.multiRelease()
+                    + ",\"inputSha256\":" + quote(inventory.sha256()) + ",\"classes\":[");
+            boolean first = true;
+            for (var item : inventory.classes()) {
+                if (!first) out.print(",");
+                out.print("{\"entry\":" + quote(item.entry()) + ",\"source\":" + quote(item.source())
+                        + ",\"version\":" + item.version() + ",\"major\":" + item.major()
+                        + ",\"minor\":" + item.minor() + "}");
+                first = false;
+            }
+            out.println("],\"changedClasses\":" + report.changedClasses()
+                    + ",\"mappings\":" + array(report.mappings()) + ",\"blockers\":" + array(report.blockers())
+                    + ",\"linkagePassed\":null}");
+        } else {
+            out.println("Java " + inventory.targetJava() + " effective JAR inventory (multi-release="
+                    + inventory.multiRelease() + "); manual review required. " + inventory.sha256());
+            inventory.classes().forEach(item -> out.println(safe(item.entry()) + " <- " + safe(item.source())
+                    + " (version=" + item.version() + ", class version=" + item.major() + "." + item.minor() + ")"));
+            report.mappings().forEach(mapping -> out.println("  " + safe(mapping)));
+            report.blockers().forEach(blocker -> out.println("  BLOCKED: " + safe(blocker)));
+            out.println("Read-only view; no migration approval, signature, runtime or linkage certification.");
+        }
     }
 
     private static void printPlan(PrintStream out, MigrationPlan plan, boolean json) {

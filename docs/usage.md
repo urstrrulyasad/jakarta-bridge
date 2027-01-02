@@ -92,3 +92,35 @@ does not look for a class with one of these exact attribute-string names.
 Similar-looking strings, slash-form class names, class descriptors and typed
 bytecode references remain subject to normal migration and linkage checks.
 This limited allowlist is not a general property-name or string replacement.
+
+## Inspect the effective view of a multi-release JAR (source builds only)
+
+```sh
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar mr-inventory library.jar 17 --json
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar mr-inventory library.jar 21
+```
+
+Use the actual deployment feature version (17 or 21). The inventory uses the
+JDK's explicit `JarFile` versioned view to select the highest eligible
+version of a logical class, including version-only classes; without a
+Multi-Release manifest, version paths are not selected. Conflicting JDK
+multi-release settings are refused. The result identifies each selected
+ordinary class (including module-info.class), logical entry and physical
+source path, version (0 for the base), and raw class-header major/minor.
+Nonconforming version paths actually selected by the JDK (such as a
+version-8 entry) are reported as blockers rather than silently ignored.
+Headers that exceed the requested Java version or require unsupported
+preview bytecode are reported as blockers. Effective namespace mappings
+and other scan blockers are advisory. Selection does not reproduce every
+classloader, including custom loaders, nor does it check JVM linkage;
+run verification under the actual deployment JDK against explicit target
+libraries. The report excludes inactive variants, so it is not a complete
+audit of the original JAR.
+
+The command never loads, extracts, repacks, changes or signs the archive.
+It always returns 1 for completed manual-review inventory, 2 for bad input
+or conflicting settings or limits; it never grants migration approval.
+The original signed, modular, multi-release and unsupported archive
+migration gates remain unchanged. Standard 128 MiB, 16 MiB per entry,
+20,000-entry archive limits and a separate 4 Mi-character report budget
+apply. Entry names and findings may be sensitive.
