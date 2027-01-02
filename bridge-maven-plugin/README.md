@@ -36,3 +36,9 @@ security certification. The fixture publishes nothing.
 See [the explicit closure goal and replacement fixture](closure.md) for a
 read-only check of a candidate plus resolved production dependency JARs.
 This is independent of the Jakarta member-linkage verifier.
+
+## Optional exact resolved dependency migration
+
+See [the coordinate-and-digest input mode](resolved-input.md) for reviewed
+direct or transitive Maven artifacts. The existing explicit file input remains
+supported.
