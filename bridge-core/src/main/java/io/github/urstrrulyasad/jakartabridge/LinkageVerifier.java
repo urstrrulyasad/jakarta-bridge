@@ -5,6 +5,7 @@ import org.objectweb.asm.commons.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.jar.JarFile;
 import java.util.zip.*;
 
 /** Static Jakarta type, member and service-provider checks, not a JVM verifier or behavioral test. */
@@ -337,8 +338,26 @@ public final class LinkageVerifier {
                 var paths = new ArrayList<Path>(); paths.add(input); paths.addAll(cp);
                 for (Path p : paths) {
                     if (!Files.isRegularFile(p) || Files.size(p) > Archive.MAX_TOTAL) throw new IOException("Invalid classpath JAR: " + p);
-                    ZipFile zip = new ZipFile(p.toFile()); jars.add(zip);
+                    // A plain ZipFile always returns the root entry, even when the target JVM
+                    // would load a different interface or superclass from META-INF/versions.
+                    JarFile zip = new JarFile(p.toFile(), true, ZipFile.OPEN_READ, JarFile.runtimeVersion());
+                    jars.add(zip);
                     if (zip.size() > Archive.MAX_ENTRIES) throw new IOException("Classpath entry limit");
+                    // Check physical metadata before the first version-aware lookup. Never
+                    // interpret Class-Path, create a URLClassLoader, or extract any entries.
+                    long metadata = 0;
+                    for (var entries = zip.entries(); entries.hasMoreElements();) {
+                        var e = entries.nextElement();
+                        String path = e.getName();
+                        if (!path.regionMatches(true,0,"META-INF/",0,9) || path.indexOf('/',9) >= 0) continue;
+                        String leaf = path.substring(9).toUpperCase(Locale.ROOT);
+                        if (leaf.equals("MANIFEST.MF") || leaf.endsWith(".SF") || leaf.endsWith(".RSA")
+                                || leaf.endsWith(".DSA") || leaf.endsWith(".EC") || leaf.startsWith("SIG-")) {
+                            if (e.getSize() < 0 || e.getSize() > Archive.MAX_ENTRY
+                                    || (metadata += e.getSize()) > Archive.MAX_ENTRY)
+                                throw new IOException("Classpath metadata limit");
+                        }
+                    }
                 }
             } catch(IOException | RuntimeException e) { close(); throw e; }
         }

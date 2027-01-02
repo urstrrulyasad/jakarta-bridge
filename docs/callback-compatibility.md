@@ -77,3 +77,18 @@ For example, a signature marker calls for manual artifact review, not a
 different target classpath. Do not remove signatures to force a conversion.
 Review archive entry names before sharing a report. Generic I/O failures
 continue to return operation_failed without system paths or exception text.
+
+## Multi-release target libraries
+
+The verifier reads target dependencies using the [JDK JarFile runtime
+view](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/jar/JarFile.html).
+This matters when an API or superclass has a different implementation under
+META-INF/versions. An eligible versioned class can supply a default method
+or make it unavailable. A plain ZIP lookup would always check the base class.
+
+Run verification separately under **each deployment JDK** using its resolved
+libraries and matching multi-release settings. A Java 17 pass does not cover
+Java 21. This does not change the rule for the library being transformed:
+multi-release migration inputs are still blocked. The verifier does not follow
+manifest Class-Path entries or load application classes. Supply the target
+classpath explicitly. A successful check is not a publisher trust decision.

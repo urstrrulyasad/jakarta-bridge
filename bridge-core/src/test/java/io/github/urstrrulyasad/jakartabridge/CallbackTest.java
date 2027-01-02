@@ -55,6 +55,41 @@ class CallbackTest {
         return file;
     }
 
+    private Path layeredApi(boolean enabled, int version, boolean baseAbstract) throws IOException {
+        var file = Files.createTempFile(dir,"layered",".jar");
+        try (var out = new ZipOutputStream(Files.newOutputStream(file))) {
+            out.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            out.write(("Manifest-Version: 1.0\r\nMulti-Release: " + enabled + "\r\n\r\n")
+                    .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            out.closeEntry();
+            for (boolean base : new boolean[]{true,false}) {
+                String prefix = base ? "" : "META-INF/versions/" + version + "/";
+                out.putNextEntry(new ZipEntry(prefix + CALLBACK + ".class"));
+                out.write(callback(type(CALLBACK, INTERFACE, OBJECT),
+                        base == baseAbstract ? REQUIRED : ACC_PUBLIC).toByteArray());
+                out.closeEntry();
+            }
+        }
+        return file;
+    }
+
+    @Test void usesRuntimeSelectedTargetApiNotSimplyTheRootEntry() throws Exception {
+        Path input = jar(type(CLIENT, ACC_PUBLIC, OBJECT, OLD));
+        Path output = dir.resolve("layered-output.jar");
+        var failure = assertThrows(JakartaBridge.LinkageFailure.class, () -> new JakartaBridge()
+                .migrate(input,output,List.of(layeredApi(true,17,false))));
+        assertTrue(failure.missing().stream().anyMatch(m -> m.contains("Callback.onEvent()V")));
+        assertFalse(Files.exists(output));
+        var migrated = jar(type(CLIENT, ACC_PUBLIC, OBJECT, CALLBACK));
+        var verifier = new LinkageVerifier();
+        // A versioned default can also make a previously abstract contract valid.
+        assertTrue(verifier.verify(migrated,List.of(layeredApi(true,17,true))).passed());
+        assertTrue(verifier.verify(migrated,List.of(layeredApi(false,17,false))).passed());
+        assertTrue(verifier.verify(migrated,List.of(layeredApi(true,99,false))).passed());
+        assertEquals(java.util.jar.JarFile.runtimeVersion().feature() < 21,
+                verifier.verify(migrated,List.of(layeredApi(true,21,false))).passed());
+    }
+
     @Test void addedCallbackBlocksMigrationEvenWithoutInvocation() throws Exception {
         Path api = jar(callback(type(CALLBACK, INTERFACE, OBJECT), REQUIRED));
         Path input = jar(type(CLIENT, ACC_PUBLIC, OBJECT, OLD));
