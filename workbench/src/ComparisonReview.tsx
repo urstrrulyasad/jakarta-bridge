@@ -125,7 +125,7 @@ export function MemberReview() {
   const {result,busy,error,clear,read}=useLocalPreview(parseMemberReceipt);
   return <details className="panel member-review">
     <summary>Review selected companion members</summary>
-    <p>Choose JSON from <code>verify-members … --json</code> (v1, up to 2 MiB).
+    <p>Choose JSON from <code>verify-members … --json</code> , <code>verify-target-members … --json</code> or <code>migrate-members … --json</code> (v1, up to 2 MiB).
       Local preview only. Nothing is uploaded, saved or reverified.</p>
     <input type="file" aria-label="Choose companion member JSON" disabled={busy} accept=".json,application/json"
       onChange={event=>{
@@ -147,6 +147,16 @@ export function MemberReview() {
           {result.outside>0 && <p className="comparison-fail">Review omitted owners against the intended classpath.</p>}
         </div>
       </div>
+      {result.targetJava && <p className="sub">Reported target Java {result.targetJava} (matching local CLI runtime; not runtime certification).</p>}
+      {result.receipt && <section className="comparison-target">
+        <h3>{result.receipt.output?'CLI reports candidate published':'CLI reports no output published'}</h3>
+        <p>Unverified declared digests. No archives or publication were independently checked by the workbench.</p>
+        <p>Input SHA-256: <code>{result.receipt.input}</code></p>
+        {result.receipt.output && <p>Output SHA-256: <code>{result.receipt.output}</code></p>}
+        <details><summary>Classpath SHA-256 in supplied order ({result.receipt.classpath.length})</summary>
+          <ol>{result.receipt.classpath.map((hash,i)=><li key={i}><code>{hash}</code></li>)}</ol>
+        </details>
+      </section>}
       <Group title="Reported findings" group={result.missing}/>
     </>}
   </details>;

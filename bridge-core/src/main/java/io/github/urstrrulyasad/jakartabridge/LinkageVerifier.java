@@ -25,7 +25,7 @@ public final class LinkageVerifier {
     private record Supertype(String caller, String name, boolean iface) {}
 
     public Findings verify(Path migrated, List<Path> classpath) throws IOException {
-        return verify(migrated, classpath, null);
+        return verify(migrated, classpath, null, 0);
     }
 
     /**
@@ -40,9 +40,40 @@ public final class LinkageVerifier {
     }
 
     public SelectedFindings verifySelectedMembers(Path migrated, List<Path> classpath) throws IOException {
+        return verifySelectedMembers(migrated, classpath, 0);
+    }
+
+    /** Explicit target companion view, never transforms an MR archive or certifies linkage. */
+    public SelectedFindings verifyTargetMembers(Path migrated, List<Path> classpath, int targetJava) throws IOException {
+        if ((targetJava != 17 && targetJava != 21) || Runtime.version().feature() != targetJava)
+            throw new IOException("Run the selected target Java 17 or 21 JVM");
+        if (classpath.isEmpty() || classpath.size() > 256)
+            throw new IOException("Between 1 and 256 target archives required");
+        classpath = List.copyOf(classpath);
+        String inputSha = JakartaBridge.sha256(migrated);
+        List<String> digests = new ArrayList<>();
+        long total = 0;
+        for (Path companion : classpath) {
+            long size = Files.size(companion);
+            if ((total += size) > 256L * 1024 * 1024) throw new IOException("Target classpath size limit");
+            String digest = JakartaBridge.sha256(companion);
+            if (inputSha.equals(digest) || digests.contains(digest)) throw new IOException("Duplicate input or companion bytes");
+            digests.add(digest);
+            // Validate CRCs and physical archive paths under bounded ordinary reader limits.
+            Archive.read(companion);
+        }
+        SelectedFindings result = verifySelectedMembers(migrated, classpath, targetJava);
+        if (!inputSha.equals(JakartaBridge.sha256(migrated))) throw new IOException("Input changed during verification");
+        for (int i = 0; i < classpath.size(); i++)
+            if (!digests.get(i).equals(JakartaBridge.sha256(classpath.get(i))))
+                throw new IOException("Companion changed during verification");
+        return result;
+    }
+
+    private SelectedFindings verifySelectedMembers(Path migrated, List<Path> classpath, int targetJava) throws IOException {
         if (classpath.isEmpty()) throw new IOException("At least one companion JAR required");
         int[] counts = new int[2];
-        Findings findings = verify(migrated, classpath, counts);
+        Findings findings = verify(migrated, classpath, counts, targetJava);
         if (counts[0] == 0) {
             Set<String> missing = new TreeSet<>(findings.missing());
             missing.add("No selected companion member references inspected; companion compatibility unknown");
@@ -51,7 +82,7 @@ public final class LinkageVerifier {
         return new SelectedFindings(findings, counts[0], counts[1]);
     }
 
-    private Findings verify(Path migrated, List<Path> classpath, int[] counts) throws IOException {
+    private Findings verify(Path migrated, List<Path> classpath, int[] counts, int targetJava) throws IOException {
         boolean selected = counts != null;
         if (classpath.size() > 256) throw new IOException("Classpath JAR limit exceeded");
         Set<String> types = new TreeSet<>(), missing = new TreeSet<>();
@@ -164,8 +195,8 @@ public final class LinkageVerifier {
                 missing.add(e.getMessage());
             } catch (RuntimeException e) { throw new IOException("Invalid class: " + entry.name(), e); }
         }
-        try (Index index = new Index(migrated, classpath)) {
-            if (selected) index.validateSelected();
+        try (Index index = new Index(migrated, classpath, targetJava)) {
+            if (selected) index.validateSelected(targetJava);
             for (String type : types) if (index.find(type) == null) missing.add("Missing Jakarta class: " + type);
             for (Supertype link : supertypes) {
                 Header h = index.find(link.name);
@@ -455,14 +486,16 @@ public final class LinkageVerifier {
         final List<ZipFile> jars = new ArrayList<>();
         final Map<String, Optional<Header>> cache = new HashMap<>();
         private boolean strictSelected;
-        Index(Path input, List<Path> cp) throws IOException {
+        Index(Path input, List<Path> cp) throws IOException { this(input, cp, 0); }
+        Index(Path input, List<Path> cp, int targetJava) throws IOException {
             try {
                 var paths = new ArrayList<Path>(); paths.add(input); paths.addAll(cp);
                 for (Path p : paths) {
                     if (!Files.isRegularFile(p) || Files.size(p) > Archive.MAX_TOTAL) throw new IOException("Invalid classpath JAR: " + p);
                     // A plain ZipFile always returns the root entry, even when the target JVM
                     // would load a different interface or superclass from META-INF/versions.
-                    JarFile zip = new JarFile(p.toFile(), true, ZipFile.OPEN_READ, JarFile.runtimeVersion());
+                    JarFile zip = new JarFile(p.toFile(), true, ZipFile.OPEN_READ, targetJava == 0 ? JarFile.runtimeVersion() :
+                            Runtime.Version.parse(Integer.toString(targetJava)));
                     jars.add(zip);
                     if (zip.size() > Archive.MAX_ENTRIES) throw new IOException("Classpath entry limit");
                     // Check physical metadata before the first version-aware lookup. Never
@@ -483,22 +516,49 @@ public final class LinkageVerifier {
                 }
             } catch(IOException | RuntimeException e) { close(); throw e; }
         }
-        // The runtime-selected class view may be used by the ordinary verifier,
-        // but the additional direct-declaration contract accepts flat companions
-        // only. Refuse multi-release layouts and duplicate physical entries.
-        void validateSelected() throws IOException {
+        // The legacy selected-member contract accepts flat companions only.
+        // The explicit target variant checks physical layers without accepting
+        // a different effective version or silently dropping layer-only owners.
+        void validateSelected(int targetJava) throws IOException {
             strictSelected = true;
+            final String versions = "META-INF/versions/";
             for (int i = 1; i < jars.size(); i++) {
                 var jar = (JarFile) jars.get(i);
-                if (jar.isMultiRelease()) throw new IOException("Selected member inspection requires flat companion JARs");
+                if (targetJava == 0 && jar.isMultiRelease())
+                    throw new IOException("Selected member inspection requires flat companion JARs");
+                var manifest = targetJava == 0 ? null : jar.getManifest();
+                boolean declared = manifest != null && "true".equalsIgnoreCase(
+                        manifest.getMainAttributes().getValue("Multi-Release"));
+                if (targetJava != 0 && (declared != jar.isMultiRelease()
+                        || (declared && jar.getVersion().feature() != targetJava)))
+                    throw new IOException("JDK multi-release settings conflict with explicit target");
                 Set<String> seen = new HashSet<>();
+                Set<String> layered = new HashSet<>();
                 for (var entries = jar.entries(); entries.hasMoreElements();) {
-                    String name = entries.nextElement().getName();
+                    var entry = entries.nextElement();
+                    String name = entry.getName();
                     Archive.validateName(name);
-                    if (!seen.add(name) || name.startsWith("META-INF/versions/")
-                            || name.startsWith("BOOT-INF/") || name.startsWith("WEB-INF/"))
+                    if (!seen.add(name) || name.startsWith("BOOT-INF/") || name.startsWith("WEB-INF/"))
                         throw new IOException("Ambiguous selected companion archive entry: " + name);
+                    if (!name.startsWith(versions)) continue;
+                    if (targetJava == 0 || !declared)
+                        throw new IOException("Ambiguous selected companion archive entry: " + name);
+                    if (entry.isDirectory() && name.equals(versions)) continue;
+                    String suffix = name.substring(versions.length());
+                    int slash = suffix.indexOf('/');
+                    if (slash < 0 || !suffix.substring(0, slash).matches("[1-9][0-9]{0,7}")
+                            || Integer.parseInt(suffix.substring(0, slash)) < 9)
+                        throw new IOException("Noncanonical MR layer: " + name);
+                    String logical = suffix.substring(slash + 1);
+                    if (entry.isDirectory()) continue;
+                    Archive.validateName(logical);
+                    if (logical.startsWith("META-INF/") || logical.startsWith("BOOT-INF/") || logical.startsWith("WEB-INF/"))
+                        throw new IOException("Unsupported MR layer entry: " + logical);
+                    if (logical.endsWith(".class") && !logical.equals("module-info.class")) layered.add(logical);
                 }
+                // Conservative: do not silently drop owners that appear only in another layer.
+                for (String logical : layered)
+                    if (!seen.contains(logical)) throw new IOException("MR class has no base declaration: " + logical);
             }
         }
         boolean suppliedCompanion(String name) {

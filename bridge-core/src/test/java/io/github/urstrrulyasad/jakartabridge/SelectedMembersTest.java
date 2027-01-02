@@ -153,4 +153,32 @@ class SelectedMembersTest {
             assertEquals(2,entries.count());
         }
     }
+
+    @Test void explicitRuntimeUsesSelectedLayerAndRejectsDefaultMode() throws Exception {
+        int runtime=Runtime.version().feature();
+        if (runtime != 17 && runtime != 21) return;
+        var client=client();
+        Path root=companion(ACC_PUBLIC|ACC_STATIC,true,true,"java/lang/Object");
+        Path changed=companion(ACC_PUBLIC|ACC_STATIC,false,true,"java/lang/Object");
+        Path mr=dir.resolve("versioned.jar");
+        try(var out=new ZipOutputStream(Files.newOutputStream(mr));
+            var base=new ZipFile(root.toFile());var overlay=new ZipFile(changed.toFile())) {
+            out.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            out.write("Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            out.closeEntry();
+            out.putNextEntry(new ZipEntry(OWNER+".class"));
+            try(var in=base.getInputStream(base.getEntry(OWNER+".class"))) {in.transferTo(out);}
+            out.closeEntry();
+            out.putNextEntry(new ZipEntry("META-INF/versions/21/"+OWNER+".class"));
+            try(var in=overlay.getInputStream(overlay.getEntry(OWNER+".class"))) {in.transferTo(out);}
+            out.closeEntry();
+        }
+        var verifier=new LinkageVerifier();
+        assertThrows(IOException.class,()->verifier.verifySelectedMembers(client,List.of(mr)));
+        assertThrows(IOException.class,()->verifier.verifyTargetMembers(client,List.of(mr),runtime==17?21:17));
+        var explicit=verifier.verifyTargetMembers(client,List.of(mr),runtime);
+        assertEquals(2,explicit.selectedReferences());
+        assertEquals(runtime==17,explicit.passed());
+        if(runtime==21) assertTrue(explicit.missing().stream().anyMatch(m->m.contains(OWNER+".value")));
+    }
 }

@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {existsSync} from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { once } from 'node:events';
@@ -62,7 +64,26 @@ async function memberFixture() {
     'verify-members',input,file,'--json'],exit);
   await writeFile(helper,'package example; public class Helper {}');
   runLocal('javac',['--release','17','-d',dir,helper]);
-  return {pass:inspect(good,0),fail:inspect(pack('bad','Helper'),1),unknown:inspect(join(fixture,'full.jar'),1)};
+  const bad=pack('bad','Helper'), full=join(fixture,'full.jar');
+  const output=join(dir,'published.jar'), rejected=join(dir,'rejected.jar');
+  const migrate=(dest,cp,exit)=>runLocal('java',['-jar','../bridge-cli/target/bridge-cli-0.2.0-all.jar',
+    'migrate-members',input,dest,...cp,'--json'],exit);
+  const migrated=migrate(output,[good,full],0);
+  const rejectedMigration=migrate(rejected,[bad,full],1);
+  const digest=async file=>createHash('sha256').update(await readFile(file)).digest('hex');
+  const receipt=JSON.parse(migrated);
+  assert.equal(receipt.inputSha256,await digest(input));
+  assert.equal(receipt.outputSha256,await digest(output));
+  assert.deepEqual(receipt.classpathSha256,[await digest(good),await digest(full)]);
+  assert.equal(existsSync(rejected),false);
+  assert.equal(Object.hasOwn(JSON.parse(rejectedMigration),'outputSha256'),false);
+  const javaSettings=spawnSync('java',['-XshowSettings:properties','-version'],{encoding:'utf8'});
+  const javaMajor=/java\.specification\.version = (17|21)\b/.exec(javaSettings.stderr)?.[1];
+  assert.ok(javaMajor, 'Use a Java 17 or 21 test runtime');
+  const target=runLocal('java',['-jar','../bridge-cli/target/bridge-cli-0.2.0-all.jar',
+    'verify-target-members',input,javaMajor,good,'--json'],0);
+  assert.equal(JSON.parse(target).targetJava,Number(javaMajor));
+  return {pass:inspect(good,0),fail:inspect(bad,1),unknown:inspect(full,1),migrated,rejectedMigration,target,javaMajor};
 }
 
 async function pomFixture() {
@@ -176,6 +197,26 @@ try {
   await chooseMember(members.pass);
   await memberPanel.getByText('Reported pass for selected checks only').waitFor();
   await memberPanel.getByText('Selected references: 1 · Outside supplied companions: 1').waitFor();
+  await chooseMember(members.migrated);
+  await memberPanel.getByText('CLI reports candidate published').waitFor();
+  const migrated=JSON.parse(members.migrated);
+  await memberPanel.getByText(migrated.outputSha256,{exact:true}).waitFor();
+  await memberPanel.getByText(migrated.inputSha256,{exact:true}).waitFor();
+  await memberPanel.locator('.comparison-target details summary').click();
+  assert.deepEqual(await memberPanel.locator('ol li code').allTextContents(),migrated.classpathSha256);
+  await chooseMember(members.rejectedMigration);
+  await memberPanel.getByText('CLI reports no output published').waitFor();
+  assert.equal(await memberPanel.getByText('Output SHA-256:',{exact:false}).count(),0);
+  const invalid={...JSON.parse(members.rejectedMigration),outputSha256:migrated.outputSha256};
+  await chooseMember(Buffer.from(JSON.stringify(invalid)));
+  await memberPanel.getByRole('alert').waitFor();
+  assert.equal(await memberPanel.locator('.comparison-target').count(),0);
+  await chooseMember(members.target);
+  await memberPanel.getByText(new RegExp('Reported target Java '+members.javaMajor)).waitFor();
+  const malformedTarget={...JSON.parse(members.target),targetJava:8};
+  await chooseMember(Buffer.from(JSON.stringify(malformedTarget)));
+  await memberPanel.getByRole('alert').waitFor();
+  assert.equal(await memberPanel.getByText(/Reported target Java/).count(),0);
   await chooseMember(members.unknown);
   await memberPanel.getByText('No matching references: compatibility unknown').waitFor();
   await chooseMember(members.fail);

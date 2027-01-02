@@ -113,7 +113,7 @@ public final class Main {
                     if (n < 4) yield usage(err);
                     var cp = Arrays.stream(args, 3, n).map(Path::of).toList();
                     var migration = bridge.migrateMembers(input, Path.of(args[2]), cp);
-                    printMembers(out, migration.findings(), migration, json);
+                    printMembers(out, migration.findings(), migration, 0, json);
                     yield migration.findings().passed() ? 0 : 1;
                 }
                 case "rollback" -> {
@@ -151,11 +151,19 @@ public final class Main {
                     printClosure(out, result.structural(), result, json);
                     yield result.passed() ? 0 : 1;
                 }
+                case "verify-target-members" -> {
+                    if (n < 4 || (!args[2].equals("17") && !args[2].equals("21"))) yield usage(err);
+                    int targetJava = Integer.parseInt(args[2]);
+                    var cp = Arrays.stream(args, 3, n).map(Path::of).toList();
+                    var result = new LinkageVerifier().verifyTargetMembers(input, cp, targetJava);
+                    printMembers(out, result, null, targetJava, json);
+                    yield result.passed() ? 0 : 1;
+                }
                 case "verify-members" -> {
                     if (n < 3) yield usage(err);
                     var cp = Arrays.stream(args, 2, n).map(Path::of).toList();
                     var result = new LinkageVerifier().verifySelectedMembers(input, cp);
-                    printMembers(out, result, null, json);
+                    printMembers(out, result, null, 0, json);
                     yield result.passed() ? 0 : 1;
                 }
                 case "verify" -> {
@@ -191,7 +199,7 @@ public final class Main {
     }
 
     private static int usage(PrintStream err) {
-        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | pom-review INPUT.jar | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | migrate-members INPUT.jar NEW.jar COMPANION.jar [MORE.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | verify-members OUTPUT.jar COMPANION.jar [MORE.jar ...] | closure INPUT.jar [COMPANION.jar ...] | closure-factories INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
+        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | pom-review INPUT.jar | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | migrate-members INPUT.jar NEW.jar COMPANION.jar [MORE.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | verify-members OUTPUT.jar COMPANION.jar [MORE.jar ...] | verify-target-members OUTPUT.jar 17|21 COMPANION.jar [MORE.jar ...] | closure INPUT.jar [COMPANION.jar ...] | closure-factories INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
         return 2;
     }
 
@@ -315,14 +323,15 @@ public final class Main {
     }
 
     private static void printMembers(PrintStream out, LinkageVerifier.SelectedFindings result,
-                                     JakartaBridge.MemberMigration migration, boolean json) {
+                                     JakartaBridge.MemberMigration migration, int targetJava, boolean json) {
         if (json) {
-            String command = migration == null ? "verify-members" : "migrate-members";
+            String command = targetJava != 0 ? "verify-target-members" : migration == null ? "verify-members" : "migrate-members";
             String receipt = migration == null ? "" :
                     ",\"inputSha256\":" + quote(migration.report().sha256())
                     + ",\"classpathSha256\":" + array(migration.classpathSha256())
                     + (migration.outputSha256() == null ? "" : ",\"outputSha256\":" + quote(migration.outputSha256()));
             out.println("{\"schemaVersion\":1,\"command\":" + quote(command) + receipt
+                    + (targetJava == 0 ? "" : ",\"targetJava\":" + targetJava)
                     + ",\"selectedMemberCheckPassed\":" + result.passed()
                     + ",\"selectedReferences\":" + result.selectedReferences()
                     + ",\"unselectedReferences\":" + result.unselectedReferences()
@@ -330,6 +339,7 @@ public final class Main {
                     + array(result.missing()) + "}");
             return;
         }
+        if (targetJava != 0) out.println("Target Java: " + targetJava);
         if (migration != null) {
             out.println("Input SHA-256: " + migration.report().sha256());
             migration.classpathSha256().forEach(digest -> out.println("Classpath SHA-256: " + digest));
