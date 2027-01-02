@@ -42,3 +42,29 @@ test('bounds, sorts and sanitizes the displayed subset',()=>{
   assert.throws(()=>parseMemberReceipt(Uint8Array.of(255).buffer));
   assert.throws(()=>raw(' '.repeat(2*1024*1024)+JSON.stringify(pass)));
 });
+
+test('migration publication receipt requires strict ordered digest evidence',()=>{
+  const input='1'.repeat(64), dep1='2'.repeat(64), dep2='3'.repeat(64), output='4'.repeat(64);
+  const m={...pass,command:'migrate-members',inputSha256:input,classpathSha256:[dep1,dep2]};
+  assert.deepEqual(read({...m,outputSha256:output}).receipt,{input,classpath:[dep1,dep2],output});
+  const failed={...m,selectedMemberCheckPassed:false,missing:['failure']};
+  assert.equal(read(failed).receipt.output,null);
+  assert.throws(()=>read(m));
+  assert.throws(()=>read({...failed,outputSha256:output}));
+  for(const bad of [{inputSha256:dep1},{classpathSha256:[]},{classpathSha256:[dep1,dep1]},
+    {classpathSha256:[dep1,'x']},{classpathSha256:Array.from({length:257},(_,i)=>i.toString(16).padStart(64,'0'))},
+    {outputSha256:null},{outputSha256:'a'.repeat(63)}]){
+    assert.throws(()=>read({...m,outputSha256:output,...bad}));
+  }
+  assert.throws(()=>raw('{"outputSha256":"'+output+'",'+JSON.stringify({...m,outputSha256:output}).slice(1)));
+});
+
+test('targeted member receipt identifies one explicit supported runtime',()=>{
+  const targeted={...pass,command:'verify-target-members'};
+  assert.equal(read({...targeted,targetJava:17}).targetJava,17);
+  assert.equal(read({...targeted,targetJava:21}).targetJava,21);
+  assert.equal(read({...targeted,targetJava:21,selectedReferences:0,selectedMemberCheckPassed:false,missing:[noMatch]}).passed,false);
+  for(const targetJava of [undefined,null,8,20,22,'17',17.1]) assert.throws(()=>read({...targeted,targetJava}));
+  assert.throws(()=>read({...pass,targetJava:17}));
+  assert.throws(()=>raw('{"targetJava":17,'+JSON.stringify({...targeted,targetJava:21}).slice(1)));
+});

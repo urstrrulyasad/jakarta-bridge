@@ -67,3 +67,23 @@ each and 256 MiB combined; do not include the input itself. Copies are staged
 under the output parent, rechecked against the originals before publication
 and cleaned up afterwards. Allow space for these copies and the transformed
 JAR. This is not a lock on external writers or a guarantee against later changes.
+
+## Explicit deployment Java inspection
+
+To inspect a flat migrated consumer against versioned companion JARs, use the
+read-only command on the **matching** Java 17 or 21 runtime:
+
+```sh
+/path/to/jdk-21/bin/java -jar bridge-cli-0.2.0-all.jar verify-target-members migrated-app.jar 21 companion.jar jakarta-api.jar --json
+```
+
+JSON includes `targetJava`; a mismatched running JVM, invalid MR layout,
+noncanonical layers, JDK settings that override the requested view, or
+layer-only classes (except module-info) refuse inspection. Physical companion
+archives are checked under ordinary bounded ZIP validation limits; original
+digests must still match at the end. Selected class versions and declarations
+are checked using the JDK's effective view. This does not authorize application
+deployment, resolve modules, or prove signature authenticity or full linkage.
+Normal `verify-members` and `migrate-members` still refuse multi-release
+companions. The input consumer itself must satisfy ordinary scan/layout checks;
+nothing is rewritten or published by this command.

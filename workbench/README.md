@@ -138,3 +138,25 @@ each. Only counts, the reported outcome and up to 100 sanitized findings stay
 in memory. Findings may contain private class names. Nothing is uploaded,
 saved to history, or independently verified. Clear the report or sign out to
 discard it. Only import receipts you generated with a trusted local CLI.
+
+The same panel also accepts the schema v1 `migrate-members … --json`
+receipt. For example (the output path must not already exist):
+
+```sh
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar migrate-members original.jar new.jar companion.jar jakarta-api.jar --json > member-migration.json
+```
+
+Review the original input digest, the SHA-256 of the output when the CLI
+reports candidate publication, and ordered companion/API digests (expand the
+classpath section). A rejected check reports no output publication and must
+not contain an output digest. Duplicate input and companion digests and
+inconsistent results are refused. The preview displays declared receipt values,
+not an independent hash of any archive or proof that the filesystem still
+contains the candidate. These digests may be private; keep receipts local.
+
+To review a runtime-specific static check, run
+`verify-target-members migrated.jar 17 companion.jar --json` on Java 17,
+or use target 21 on Java 21. Import the receipt into the same panel.
+It displays the declared target Java version and strictly accepts either
+17 or 21. This does not imply that the consumer or companion JARs were
+executed on that runtime. The workbench did not verify the declaration.
