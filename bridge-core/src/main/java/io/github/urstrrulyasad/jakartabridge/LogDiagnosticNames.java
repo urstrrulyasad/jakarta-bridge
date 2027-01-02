@@ -35,7 +35,7 @@ final class LogDiagnosticNames {
             int item = reader.getItem(i);
             if (item > 0 && reader.readByte(item - 1) == 8
                     && reader.readConst(i, buffer) instanceof String value
-                    && value.length() <= MAX_MESSAGE && (value.contains("'javax.") || value.contains("[javax.") || JspVariableNames.candidate(value))) {
+                    && value.length() <= MAX_MESSAGE && (value.contains("'javax.") || value.contains("[javax.") || JspVariableNames.candidate(value) || TerminalLogType.type(value) != null)) {
                 candidate = true;
                 break;
             }
@@ -45,14 +45,20 @@ final class LogDiagnosticNames {
         reader.accept(node, 0);
         Set<String> independentlyReferenced = new HashSet<>();
         Set<String> exceptionTypes = new HashSet<>();
+        Set<String> terminalTypes = new HashSet<>(node.interfaces);
+        if (node.superName != null) terminalTypes.add(node.superName);
         for (var method : node.methods) for (var insn : method.instructions) {
             // A CHECKCAST/INSTANCEOF is independently remapped and checked as
             // a real type reference. Extend only the exception-message proof.
             if (insn instanceof TypeInsnNode typed && (typed.getOpcode() == Opcodes.CHECKCAST
                     || typed.getOpcode() == Opcodes.INSTANCEOF)
-                    && !NamespaceRules.internalName(typed.desc).equals(typed.desc))
+                    && !NamespaceRules.internalName(typed.desc).equals(typed.desc)) {
                 exceptionTypes.add(typed.desc);
+                terminalTypes.add(typed.desc);
+            }
             if (!(insn instanceof LdcInsnNode ldc)) continue;
+            if (ldc.cst instanceof Type t && t.getSort() == Type.OBJECT)
+                terminalTypes.add(t.getInternalName());
             String type = ldc.cst instanceof String s ? NamespaceRules.reflectiveType(s)
                     : ldc.cst instanceof Type t && t.getSort() == Type.OBJECT ? t.getInternalName() : null;
             if (type != null && !NamespaceRules.internalName(type).equals(type))
@@ -63,6 +69,17 @@ final class LogDiagnosticNames {
         for (var method : node.methods) for (var insn : method.instructions) {
             if (!(insn instanceof LdcInsnNode ldc) || !(ldc.cst instanceof String value)
                     || value.length() > MAX_MESSAGE || !NamespaceRules.containsLegacy(value)) continue;
+            String terminal = TerminalLogType.type(value);
+            if (terminal != null && terminalTypes.contains(terminal) && TerminalLogType.directLog(ldc)) {
+                String mapped = NamespaceRules.internalName(terminal).replace('/', '.');
+                String replacement = value.substring(0, value.length() - terminal.length()) + mapped;
+                if (!NamespaceRules.containsLegacy(replacement)) {
+                    ldc.cst = replacement;
+                    mappings.add("Terminal logging type name: " + terminal.replace('/', '.') + " -> " + mapped);
+                    changed = true;
+                    continue;
+                }
+            }
             boolean logging = value.contains("'javax.") && insn.getNext() instanceof MethodInsnNode call
                     && call.getOpcode() == Opcodes.INVOKEINTERFACE && call.itf
                     && call.owner.equals("org/apache/commons/logging/Log")
