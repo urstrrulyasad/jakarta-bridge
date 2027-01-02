@@ -21,8 +21,12 @@ public final class Main {
     static int run(String[] args, PrintStream out, PrintStream err) {
         boolean json = args.length > 0 && "--json".equals(args[args.length-1]);
         int n = args.length - (json ? 1 : 0);
-        if (n < 2 || Arrays.stream(args, 0, n).anyMatch(s -> s.isBlank() || s.startsWith("--")))
+        if (n < 2 || Arrays.stream(args, 0, n).anyMatch(String::isBlank))
             return usage(err);
+        boolean compare = "compare-targets".equals(args[0]);
+        if (!compare && Arrays.stream(args, 0, n).anyMatch(s -> s.startsWith("--")))
+            return usage(err);
+        if (compare && args[1].startsWith("--")) return usage(err);
         var bridge = new JakartaBridge();
         Path input;
         try {
@@ -105,6 +109,21 @@ public final class Main {
                     else out.println("Recovered an unchanged copy of the original. SHA-256: " + result.restoredSha256());
                     yield 0;
                 }
+                case "compare-targets" -> {
+                    if (n < 6 || !"--left".equals(args[2])) yield usage(err);
+                    int split = -1;
+                    boolean valid = true;
+                    for (int i = 3; i < n; i++) {
+                        if ("--right".equals(args[i]) && split < 0) split = i;
+                        else if (args[i].startsWith("--")) { valid = false; break; }
+                    }
+                    if (!valid || split < 4 || split == n - 1) yield usage(err);
+                    var left = Arrays.stream(args, 3, split).map(Path::of).toList();
+                    var right = Arrays.stream(args, split + 1, n).map(Path::of).toList();
+                    var result = TargetComparison.compare(input, left, right);
+                    printComparison(out, result, json);
+                    yield result.passed() ? 0 : 1;
+                }
                 case "verify" -> {
                     var cp = Arrays.stream(args, 2, n).map(Path::of).toList();
                     var result = new LinkageVerifier().verify(input, cp);
@@ -138,8 +157,45 @@ public final class Main {
     }
 
     private static int usage(PrintStream err) {
-        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] (append --json for structured output)");
+        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
         return 2;
+    }
+
+    private static void printComparison(PrintStream out, TargetComparison.Result result, boolean json) {
+        if (json) {
+            out.println("{\"schemaVersion\":1,\"command\":\"compare-targets\",\"inputSha256\":" + quote(result.inputSha256())
+                    + ",\"linkagePassed\":" + result.passed()
+                    + ",\"left\":" + comparisonTarget(result.left())
+                    + ",\"right\":" + comparisonTarget(result.right())
+                    + ",\"onlyLeft\":" + array(result.onlyLeft())
+                    + ",\"onlyRight\":" + array(result.onlyRight())
+                    + ",\"common\":" + array(result.common()) + "}");
+        } else {
+            out.println("Input SHA-256: " + result.inputSha256());
+            printComparisonTarget(out, "Left", result.left());
+            printComparisonTarget(out, "Right", result.right());
+            out.println("Only left:");
+            result.onlyLeft().forEach(finding -> out.println("  " + safe(finding)));
+            out.println("Only right:");
+            result.onlyRight().forEach(finding -> out.println("  " + safe(finding)));
+            out.println("Common:");
+            result.common().forEach(finding -> out.println("  " + safe(finding)));
+            out.println(result.passed() ? "Both targets passed static linkage checks (not behavioral certification)."
+                    : "At least one target failed static linkage checks. No fallback or migration approval.");
+        }
+    }
+
+    private static String comparisonTarget(TargetComparison.Target target) {
+        return "{\"classpathSha256\":" + array(target.classpathSha256())
+                + ",\"linkagePassed\":" + target.findings().passed()
+                + ",\"missing\":" + array(target.findings().missing()) + "}";
+    }
+
+    private static void printComparisonTarget(PrintStream out, String name, TargetComparison.Target target) {
+        out.println(name + " target: " + (target.findings().passed() ? "PASS" : "FAIL"));
+        for (int i = 0; i < target.classpathSha256().size(); i++)
+            out.println("  SHA-256 #" + (i + 1) + ": " + target.classpathSha256().get(i));
+        target.findings().missing().forEach(finding -> out.println("  " + safe(finding)));
     }
 
     private static void print(PrintStream out, String command, JakartaBridge.Report r, String digest, boolean json) {
