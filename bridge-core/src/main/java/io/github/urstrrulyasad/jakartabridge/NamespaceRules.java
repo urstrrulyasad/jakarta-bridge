@@ -56,7 +56,10 @@ public final class NamespaceRules {
         "error.exception", "error.exception_type", "error.message", "error.request_uri",
         "error.servlet_name", "error.status_code",
         "async.request_uri", "async.context_path", "async.mapping", "async.path_info",
-        "async.servlet_path", "async.query_string", "context.tempdir", "context.orderedLibs");
+        "async.servlet_path", "async.query_string", "context.tempdir", "context.orderedLibs",
+        // Shared keys from JSTL 1.2 / Jakarta Tags 3.0.2 Config.
+        "jsp.jstl.fmt.locale", "jsp.jstl.fmt.fallbackLocale", "jsp.jstl.fmt.localizationContext",
+        "jsp.jstl.fmt.timeZone", "jsp.jstl.sql.dataSource", "jsp.jstl.sql.maxRows");
 
     static String servletAttribute(String value) {
         String prefix = "javax.servlet.";

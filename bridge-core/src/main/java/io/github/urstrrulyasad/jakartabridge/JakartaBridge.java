@@ -296,6 +296,20 @@ public final class JakartaBridge {
                 } catch (IllegalArgumentException unsupported) {
                     blockers.add("Unsupported Spring Boot condition metadata: " + name);
                 }
+            } else if (name.startsWith("META-INF/") && name.endsWith(".tld") && hasLegacyResource(data)) {
+                try {
+                    data = TagLibraryDescriptor.rewrite(data, source, mappings);
+                    if (hasLegacyResource(data)) blockers.add("Unmapped resource reference: " + name);
+                } catch (IllegalArgumentException unsupported) {
+                    blockers.add("Unsupported JSP tag library descriptor: " + name);
+                }
+            } else if (name.endsWith(".xsd") && hasLegacyResource(data)) {
+                try {
+                    data = XsdDocumentation.rewrite(data, mappings);
+                    if (hasLegacyResource(data)) blockers.add("Unmapped resource reference: " + name);
+                } catch (IllegalArgumentException unsupported) {
+                    blockers.add("Unmapped resource reference: " + name);
+                }
             } else if (hasLegacyResource(data)) {
                 blockers.add("Unmapped resource reference: " + name);
             }

@@ -48,11 +48,13 @@ application-level validation for production.
 Using JDK 21, the 0.2.0 source CLI and the API versions in the manifest,
 53 artifact versions were inspected:
 
-- 45 blocked before transformation (for example, unsupported archive
+- 43 blocked before transformation (for example, unsupported archive
   layouts, legacy manifest/resource references, or ambiguous strings).
 - 5 contained no selected legacy namespace mappings.
-- 3 transformed, rescanned and passed static Jakarta linkage: commons-fileupload
-  1.1, commons-email 1.0 and commons-chain 1.1. The harness requires these
+- 1 transformed and rescanned but failed static Jakarta linkage: Spring WebMVC
+  5.3.39. See descriptor support below.
+- 4 transformed, rescanned and passed static Jakarta linkage: commons-fileupload
+  1.1, commons-email 1.0, commons-chain 1.1 and Spring WebMVC 3.2.18.RELEASE. The harness requires these
   positives to fail verification when all target APIs are omitted.
 
 Commons Chain needs the Faces API. With only that API removed, verification
@@ -79,3 +81,36 @@ these archives. Unknown header syntax retains the generic manifest blocker.
 The next safe step is a separately reviewed target-specific OSGi migration plan
 that specifies package ranges using actual target-bundle exports and includes
 a resolver test against the complete application bundle graph.
+
+### Classic JSP tag-library descriptors
+
+The source bridge supports a bounded subset of namespace-qualified JSP 2.0
+descriptors under `META-INF/`: classic tag, attribute, variable and function
+declarations with the exact standard schema header and local tag/function
+classes. It updates only the schema namespace, schema location and descriptor
+version to the published [Jakarta Server Pages 3.0 schema](https://jakarta.ee/xml/ns/jakartaee/web-jsptaglibrary_3_0.xsd);
+all other bytes are retained. Unknown elements, extension elements, foreign
+namespaces, missing local classes, unexpected attributes, malformed XML,
+DTDs, encoded or plain unsupported legacy references, and oversized descriptors
+remain blocked. XML input is parsed without external resources.
+
+A separate narrow XSD documentation transformation updates an exact quoted
+`javax.servlet.ServletOutputStream` in an XML Schema documentation CDATA
+section, not in schema rules, appinfo, attributes, or other arbitrary text.
+Other legacy references still block transformation.
+
+The two original Spring WebMVC 5.3.39 descriptors were checked against the
+official Jakarta JSP 3.0 XSD with locally loaded schema dependencies and no
+network resolution. Both Spring WebMVC versions now transform and rescan
+successfully using the real library matrix. The matrix pins
+Jakarta Tags 3.0.2 and JSON Binding 3.0.1 alongside the servlet APIs. The six
+exact configuration keys shared by JSTL 1.2 and Jakarta Tags Config are
+mapped as string constants, not inferred to be class names. Other possible
+type references, including descriptors, are still checked.
+
+Spring WebMVC 3.2.18.RELEASE passes static linkage with these targets; this
+does **not** imply a working Spring application or a supported release.
+Spring WebMVC 5.3.39 still lacks the Servlet 6.1 three-argument sendRedirect
+callback on its CheckNotModifiedResponse class. The verifier refuses this
+migration; the bridge does not synthesize behavior. Struts 1.2.9 remains
+blocked before transformation.

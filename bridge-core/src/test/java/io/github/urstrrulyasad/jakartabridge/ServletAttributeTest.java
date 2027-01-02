@@ -46,7 +46,9 @@ class ServletAttributeTest {
 
     @Test void exactServletKeysAreMigratedAndNotTreatedAsClasses() throws IOException {
         for (String suffix : List.of("include.path_info", "include.servlet_path", "forward.mapping",
-                "error.exception", "async.request_uri", "context.orderedLibs")) {
+                "error.exception", "async.request_uri", "context.orderedLibs",
+                "jsp.jstl.fmt.locale", "jsp.jstl.fmt.fallbackLocale", "jsp.jstl.fmt.localizationContext",
+                "jsp.jstl.fmt.timeZone", "jsp.jstl.sql.dataSource", "jsp.jstl.sql.maxRows")) {
             String legacy = "javax.servlet." + suffix;
             String modern = "jakarta.servlet." + suffix;
             Path input = fixture(legacy, null);
@@ -74,6 +76,7 @@ class ServletAttributeTest {
     @Test void nearMissAndRealClassReferencesRemainChecked() throws IOException {
         for (String literal : List.of("jakarta.servlet.include.path_info_suffix",
                 "jakarta/servlet/include/path_info", "[Ljakarta.servlet.include.path_info;",
+                "jakarta.servlet.jsp.jstl.fmt.localeExtra", "jakarta.servlet.jsp.jstl.fmt.LocalizationContext",
                 "jakarta.servlet.http.HttpServletRequest")) {
             assertFalse(verifier.verify(fixture(literal, null), List.of()).passed(), literal);
         }
