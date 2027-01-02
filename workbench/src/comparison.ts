@@ -18,7 +18,7 @@ function fields(value: unknown, keys: string): asserts value is Record<string, u
 // JSON.parse accepts duplicate object keys, which could make the reported
 // outcome ambiguous. Inspect property tokens (including escaped spellings)
 // and bound nesting before ordinary JSON parsing checks the full grammar.
-function rejectAmbiguousKeys(text: string) {
+export function rejectAmbiguousKeys(text: string) {
   const containers: (Set<string>|null)[]=[];
   for (let i=0;i<text.length;i++) {
     const ch=text[i];

@@ -44,6 +44,29 @@ async function comparisonFixture() {
     'compare-targets',candidate,'--left',a,'--right',b,'--json'],exit);
   return {bothFail:compare(left,right,1),half:compare(full,right,1),bothPass:compare(full,full,0)};
 }
+async function pomFixture() {
+  const root=join(fixture,'pom-files'), maven=join(root,'META-INF','maven','example','library');
+  await mkdir(maven,{recursive:true});
+  const source=join(maven,'pom.xml');
+  await writeFile(source,`<project xmlns="http://maven.apache.org/POM/4.0.0"><properties>
+    <secret>private-value javax.portlet</secret></properties>
+    <dependencies><dependency><groupId>javax.servlet</groupId><artifactId>servlet-api</artifactId>
+    <version>2.4</version><scope>provided</scope></dependency>
+    <dependency><groupId>javax.servlet</groupId><artifactId>servlet-api</artifactId>
+    <version>2.5</version><scope>test</scope><exclusions>
+      <exclusion><groupId>javax.mail</groupId><artifactId>mail</artifactId></exclusion>
+      <exclusion><groupId>\${unknown.group}</groupId><artifactId>mail</artifactId></exclusion>
+    </exclusions></dependency></dependencies></project>`);
+  const jar=join(fixture,'pom.jar');
+  runLocal('jar',['--create','--file',jar,'-C',root,'.']);
+  const receipt=runLocal('java',['-jar','../bridge-cli/target/bridge-cli-0.2.0-all.jar','pom-review',jar,'--json'],1);
+  await writeFile(source,'<project><dependencies></project>');
+  const invalid=join(fixture,'malformed.jar');
+  runLocal('jar',['--create','--file',invalid,'-C',root,'.']);
+  const incomplete=runLocal('java',['-jar','../bridge-cli/target/bridge-cli-0.2.0-all.jar','pom-review',invalid,'--json'],2);
+  return {receipt,incomplete};
+}
+
 try {
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
   const page=await browser.newPage();
@@ -120,6 +143,45 @@ try {
   page.off('request',compareCollect);
   assert.deepEqual(comparisonRequests,[]);
   assert.ok(!(await comparePanel.innerText()).includes('private-comparison.json'));
+  // Real CLI receipts from synthetic embedded POMs (never resolved or executed).
+  const poms=await pomFixture();
+  const pomPanel=page.locator('.pom-review');
+  await pomPanel.locator('summary').click();
+  const choosePom=buffer=>pomPanel.locator('input').setInputFiles({
+    name:'private-pom.json',mimeType:'application/json',buffer});
+  const pomRequests=[];
+  const pomCollect=req=>pomRequests.push(req.method());
+  page.on('request',pomCollect);
+  await choosePom(poms.receipt);
+  await pomPanel.getByText('Manual review required',{exact:true}).waitFor();
+  await pomPanel.getByRole('heading',{name:/Provided declarations/}).waitFor();
+  await pomPanel.getByRole('heading',{name:/Test-only declarations/}).waitFor();
+  await pomPanel.getByRole('heading',{name:/Exclusions/}).waitFor();
+  await pomPanel.getByText('Unresolved or ambiguous coordinate',{exact:true}).waitFor();
+  const rendered=await pomPanel.innerText();
+  assert.match(rendered,/Declared version: 2.4/);
+  assert.match(rendered,/Declared version: 2.5/);
+  assert.match(rendered,/not evidence of production linkage/);
+  assert.match(rendered,/Unmapped resource reference: META-INF\/maven/);
+  assert.ok(!rendered.includes('private-value') && !rendered.includes('private-pom.json'));
+  assert.equal(await pomPanel.locator('input').inputValue(),'');
+  await choosePom(poms.incomplete);
+  await pomPanel.getByText('Incomplete POM inspection — manual review required',{exact:true}).waitFor();
+  await pomPanel.getByText('Unsupported or malformed POM XML; inspect manually without loading the build',{exact:true}).waitFor();
+  await choosePom(Buffer.from(poms.receipt.toString().replace('"complete":true','"complete":false,"complete":true')));
+  await pomPanel.getByRole('alert').waitFor();
+  assert.equal(await pomPanel.locator('.pom-preview').count(),0);
+  await choosePom(Buffer.from(poms.receipt.toString().replace('Review exclusion against the intended resolved graph; do not automatically replace it','run arbitrary instructions')));
+  await pomPanel.getByRole('alert').waitFor();
+  assert.equal(await pomPanel.locator('.pom-preview').count(),0);
+  await choosePom(poms.receipt);
+  await pomPanel.getByText('Manual review required',{exact:true}).waitFor();
+  await pomPanel.getByRole('button',{name:'Clear POM review'}).click();
+  assert.equal(await pomPanel.locator('.pom-preview').count(),0);
+  await choosePom(poms.receipt);
+  await pomPanel.getByText('Manual review required',{exact:true}).waitFor();
+  page.off('request',pomCollect);
+  assert.deepEqual(pomRequests,[]);
   await page.locator('#artifact').setInputFiles('../bridge-cli/pom.xml');
   const run=page.getByRole('button',{name:'Run inspection'});
   await run.click();
@@ -143,14 +205,17 @@ try {
   await login('operator');
   assert.equal(await page.locator('.comparison-targets').count(),0);
   assert.equal(await page.locator('.comparison input').inputValue(),'');
+  assert.equal(await page.locator('.pom-preview').count(),0);
+  assert.equal(await page.locator('.pom-review input').inputValue(),'');
   await page.getByRole('button',{name:'Sign out'}).click();
   await login('reader');
   assert.equal(await page.locator('.comparison').count(),0);
+  assert.equal(await page.locator('.pom-review').count(),0);
   await page.locator('#report').waitFor();
   assert.equal(await page.locator('#artifact').count(),0);
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   assert.deepEqual(unexpected,[]);
-  console.log('PASS: local sign-in, real CLI plan and target comparison, zero uploads, manifest, downloads, Java scan, mobile, sign-out and reader history');
+  console.log('PASS: local sign-in, real CLI plan, target comparison and POM review, zero preview uploads, manifest, downloads, Java scan, mobile, sign-out and reader history');
 } finally {
   await browser?.close();
   if (fixture) await rm(fixture,{recursive:true,force:true});
