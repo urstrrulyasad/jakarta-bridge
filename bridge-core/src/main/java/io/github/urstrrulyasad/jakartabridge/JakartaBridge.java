@@ -267,9 +267,10 @@ public final class JakartaBridge {
                                     local.add("ManagedTask property: " + s + " -> " + property);
                                     return property;
                                 }
-                                String hint = NamespaceRules.persistenceQueryHint(s);
+                                String hint = NamespaceRules.persistenceProperty(s);
                                 if (!hint.equals(s)) {
-                                    local.add("Persistence query hint: " + s + " -> " + hint);
+                                    local.add(("javax.persistence.query.timeout".equals(s)
+                                            ? "Persistence query hint: " : "Persistence property: ") + s + " -> " + hint);
                                     return hint;
                                 }
                                 String message = NamespaceRules.validationMessage(s);

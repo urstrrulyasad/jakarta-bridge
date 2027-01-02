@@ -441,3 +441,40 @@ archive transformation due to the remaining genuine OSGi manifest, schema,
 Maven metadata and ambiguous-string blockers. The original JAR hash is
 unchanged. No primary or supplemental compatibility outcome is altered,
 and this does not certify provider behavior or runtime compatibility.
+
+### Exact portable Persistence property names
+
+The bridge now recognizes 36 exact standard configuration properties and
+hints shared by [Jakarta Persistence 3.1](https://jakarta.ee/specifications/persistence/3.1/jakarta-persistence-spec-3.1)
+and [Jakarta Persistence 3.2](https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2).
+The 3.1 introduction documents the standard property namespace rename in
+Persistence 3.0. The supported names cover portable JDBC and data source
+settings, cache and graph hints, lock settings, schema generation, and
+validation settings. It rewrites only an exact string value, not its
+surrounding text, arbitrary provider-specific prefixes, class names or
+type descriptors. Actual class, method, field and callback linkage remains
+checked. Unknown properties or prefixes stay subject to the normal
+conservative string checks; the embedded original Maven POM is not rewritten
+or exempted.
+
+In the pinned Hibernate Core 5.6.15.Final artifact, the real source-build CLI
+now records 33 additional distinct standard property migrations in addition
+to the existing query-timeout hint. Seven false ambiguous-string class
+blockers are removed (47 to 40) and changed-class count increases
+from 701 to 709. Its status remains blocked: genuine ambiguous strings,
+including the provider's historical spellings
+`javax.persistence.create-database-schemas` and
+`javax.persistence.schema-generation-connection`, generated logging text,
+and unrelated metadata are not automatically rewritten. The source CLI
+still refuses raw JAR transformation, creates no output, and leaves the
+original digest unchanged. Other pinned corpus JARs do not contain the
+additional exact property names as class constants.
+
+A synthetic caller compiled against `javax.persistence:javax.persistence-api:2.2`
+exercised four representative keys in field constants and calls to
+EntityManager.setProperty and Query.setHint, alongside real JPA type and
+member references. The actual source CLI transformed it, rescanned
+without residual mappings, and passed linkage against the pinned
+Persistence 3.1.0 target. Verification without that target failed with
+missing Jakarta class findings, as expected. This checks static
+migration and linkage, not provider or database runtime behavior.

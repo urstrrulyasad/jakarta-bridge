@@ -90,13 +90,33 @@ public final class NamespaceRules {
         return value.startsWith(prefix) && MANAGED_TASK_PROPERTIES.contains(value.substring(prefix.length()));
     }
 
-    // Standard JPA query-timeout hint, retained with the Jakarta namespace in Persistence 3.1.
-    static String persistenceQueryHint(String value) {
-        return "javax.persistence.query.timeout".equals(value) ? "jakarta.persistence.query.timeout" : value;
+    // Exact portable Persistence configuration properties and hints from the
+    // Jakarta Persistence 3.1 and 3.2 specifications. The 3.1 introduction
+    // explicitly describes the property namespace rename in 3.0. Do not
+    // map arbitrary provider-specific or misspelled javax.persistence keys.
+    private static final Set<String> PERSISTENCE_PROPERTIES = Set.of(
+        "bean.manager", "cache.retrieveMode", "cache.storeMode",
+        "database-major-version", "database-minor-version", "database-product-name",
+        "fetchgraph", "jdbc.driver", "jdbc.password",
+        "jdbc.url", "jdbc.user", "jtaDataSource",
+        "loadgraph", "lock.scope", "lock.timeout",
+        "nonJtaDataSource", "provider", "query.timeout",
+        "schema-generation.connection", "schema-generation.create-database-schemas", "schema-generation.create-script-source",
+        "schema-generation.create-source", "schema-generation.database.action", "schema-generation.drop-script-source",
+        "schema-generation.drop-source", "schema-generation.scripts.action", "schema-generation.scripts.create-target",
+        "schema-generation.scripts.drop-target", "sharedCache.mode", "sql-load-script-source",
+        "transactionType", "validation.factory", "validation.group.pre-persist",
+        "validation.group.pre-remove", "validation.group.pre-update", "validation.mode");
+
+    static String persistenceProperty(String value) {
+        String prefix = "javax.persistence.";
+        return value.startsWith(prefix) && PERSISTENCE_PROPERTIES.contains(value.substring(prefix.length()))
+                ? "jakarta.persistence." + value.substring(prefix.length()) : value;
     }
 
-    static boolean jakartaPersistenceQueryHint(String value) {
-        return "jakarta.persistence.query.timeout".equals(value);
+    static boolean jakartaPersistenceProperty(String value) {
+        String prefix = "jakarta.persistence.";
+        return value.startsWith(prefix) && PERSISTENCE_PROPERTIES.contains(value.substring(prefix.length()));
     }
 
     // Default message keys shared by the 22 standard constraint annotations in

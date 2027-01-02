@@ -131,7 +131,7 @@
       "coordinate": "org.hibernate:hibernate-core:5.6.15.Final",
       "sha256": "9b5a7e1faf094d98c9e33b6a27c4cae42e52f65b139091c08b9a0b4a9858b207",
       "expected": "blocked",
-      "changedClasses": 701
+      "changedClasses": 709
     },
     {
       "coordinate": "org.glassfish.jersey.core:jersey-common:2.41",

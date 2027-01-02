@@ -44,12 +44,26 @@ class PersistenceQueryHintTest {
         return file;
     }
 
-    @Test void exactQueryHintIsMigratedAndNotTreatedAsClass() throws IOException {
-        for (String suffix : List.of("query.timeout")) {
+    @Test void exactStandardPropertiesAreMigratedAndNotTreatedAsClasses() throws IOException {
+        for (String suffix : List.of(
+        "bean.manager", "cache.retrieveMode", "cache.storeMode",
+        "database-major-version", "database-minor-version", "database-product-name",
+        "fetchgraph", "jdbc.driver", "jdbc.password",
+        "jdbc.url", "jdbc.user", "jtaDataSource",
+        "loadgraph", "lock.scope", "lock.timeout",
+        "nonJtaDataSource", "provider", "query.timeout",
+        "schema-generation.connection", "schema-generation.create-database-schemas", "schema-generation.create-script-source",
+        "schema-generation.create-source", "schema-generation.database.action", "schema-generation.drop-script-source",
+        "schema-generation.drop-source", "schema-generation.scripts.action", "schema-generation.scripts.create-target",
+        "schema-generation.scripts.drop-target", "sharedCache.mode", "sql-load-script-source",
+        "transactionType", "validation.factory", "validation.group.pre-persist",
+        "validation.group.pre-remove", "validation.group.pre-update", "validation.mode"
+        )) {
             String legacy = "javax.persistence." + suffix;
             String modern = "jakarta.persistence." + suffix;
             Path input = fixture(legacy, null);
-            assertTrue(bridge.scan(input).mappings().contains("Persistence query hint: " + legacy + " -> " + modern));
+            String label = "query.timeout".equals(suffix) ? "Persistence query hint: " : "Persistence property: ";
+            assertTrue(bridge.scan(input).mappings().contains(label + legacy + " -> " + modern));
             assertFalse(verifier.verify(input, List.of()).passed());
             Path migrated = dir.resolve(suffix + ".jar");
             bridge.transform(input, migrated);
@@ -75,9 +89,17 @@ class PersistenceQueryHintTest {
                 "jakarta/persistence/query/timeout", "[Ljakarta.persistence.query.timeout;",
                 "Ljakarta/persistence/query/timeout;", "jakarta.persistence.query.Timeout",
                 "jakarta.persistence.Query", "jakarta.persistence.query.other.timeout",
-                "jakarta.persistence.lock.timeout")) {
+                "jakarta.persistence.lock.timeout_extra")) {
             assertFalse(verifier.verify(fixture(literal, null), List.of()).passed(), literal);
         }
+        for (String suffix : List.of("create-database-schemas", "schema-generation-connection",
+                "validation.group.", "schema-generation.scripts.unknown-action")) {
+            assertFalse(NamespaceRules.jakartaPersistenceProperty("jakarta.persistence." + suffix));
+            assertFalse(bridge.scan(fixture("javax.persistence." + suffix, null)).eligible(), suffix);
+        }
+        Path typedLock = fixture("jakarta.persistence.lock.timeout", "Ljakarta/persistence/lock/timeout;");
+        assertTrue(verifier.verify(typedLock, List.of()).missing().contains(
+                "Missing Jakarta class: jakarta/persistence/lock/timeout"));
         Path typed = fixture("jakarta.persistence.query.timeout", "Ljakarta/persistence/query/timeout;");
         assertTrue(verifier.verify(typed, List.of()).missing().contains(
                 "Missing Jakarta class: jakarta/persistence/query/timeout"));
