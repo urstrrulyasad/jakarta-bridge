@@ -174,6 +174,15 @@ public final class JakartaBridge {
         String checksum = sha256(input);
         List<Archive.Entry> source = Archive.read(input), result = new ArrayList<>();
         if (!checksum.equals(sha256(input))) throw new IOException("Input changed during scan");
+        return analyze(checksum, source, result, inventory);
+    }
+
+    Report inspectEntries(String checksum, List<Archive.Entry> source) throws IOException {
+        return analyze(checksum, source, new ArrayList<>(), null).report();
+    }
+
+    private Result analyze(String checksum, List<Archive.Entry> source, List<Archive.Entry> result,
+                           Collection<String> inventory) throws IOException {
         Set<String> mappings = new TreeSet<>(), names = new HashSet<>(), blockers = new TreeSet<>();
         int classes = 0, changed = 0; long outputBytes=0;
         for (var entry : source) {

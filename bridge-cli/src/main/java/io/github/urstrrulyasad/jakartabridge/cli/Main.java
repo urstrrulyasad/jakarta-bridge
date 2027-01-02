@@ -3,6 +3,7 @@ package io.github.urstrrulyasad.jakartabridge.cli;
 import io.github.urstrrulyasad.jakartabridge.JakartaBridge;
 import io.github.urstrrulyasad.jakartabridge.LinkageVerifier;
 import io.github.urstrrulyasad.jakartabridge.MigrationPlan;
+import io.github.urstrrulyasad.jakartabridge.BundleInventory;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -26,6 +27,30 @@ public final class Main {
         try {
             input = Path.of(args[1]);
             return switch (args[0]) {
+                case "bundle" -> {
+                    if (n != 2) yield usage(err);
+                    var inventory = BundleInventory.inspect(input);
+                    if (json) out.print("{\"schemaVersion\":1,\"command\":\"bundle\",\"needsReview\":true,"
+                            + "\"inputSha256\":" + quote(inventory.sha256()) + ",\"libraries\":[");
+                    else out.println("Direct library inventory only; manual review required. " + inventory.sha256());
+                    boolean first = true;
+                    for (var library : inventory.libraries()) {
+                        var report = library.report();
+                        if (json) {
+                            if (!first) out.print(",");
+                            out.print("{\"entry\":" + quote(library.entry()) + ",\"sha256\":" + quote(report.sha256())
+                                    + ",\"classes\":" + report.classes() + ",\"changedClasses\":" + report.changedClasses()
+                                    + ",\"mappings\":" + array(report.mappings()) + ",\"blockers\":" + array(report.blockers()) + "}");
+                        } else {
+                            out.println(safe(library.entry()) + " " + report.sha256());
+                            report.mappings().forEach(m -> out.println("  " + safe(m)));
+                            report.blockers().forEach(b -> out.println("  BLOCKED: " + safe(b)));
+                        }
+                        first = false;
+                    }
+                    if (json) out.println("]}");
+                    yield 1;
+                }
                 case "plan" -> {
                     var plan = MigrationPlan.inspect(Arrays.stream(args, 1, n).map(Path::of).toList());
                     printPlan(out, plan, json);
@@ -92,7 +117,7 @@ public final class Main {
     }
 
     private static int usage(PrintStream err) {
-        err.println("Usage: plan INPUT.jar [MORE.jar ...] | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] (append --json for structured output)");
+        err.println("Usage: bundle APP.jar | plan INPUT.jar [MORE.jar ...] | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] (append --json for structured output)");
         return 2;
     }
 
