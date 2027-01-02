@@ -52,3 +52,22 @@ Update the version matrix when new stable releases are available. Do not use aut
 
 ## Production promotion
 Capture original/transformed SHA-256 and source coordinates; retain license and provenance; review the transformed POM and SBOM; perform dependency vulnerability scanning, static analysis, application regression and integration tests; deploy to controlled environments; retain an approved rollback artifact. Transformation does not remediate pre-existing CVEs or authorize redistribution.
+
+## Inventory a Boot JAR or WAR (source builds only)
+
+Run the source-built CLI with `bundle application.war --json` or call
+`BundleInventory.inspect(path)`. The report identifies direct, lowercase
+.jar files in BOOT-INF/lib/, WEB-INF/lib/ and WEB-INF/lib-provided/ by entry
+name and SHA-256, and lists mapping candidates and blockers for each.
+It never loads, extracts, repacks or transforms the application. Treat entry
+names and findings as sensitive when sharing a report.
+
+The command always requires manual review (exit 1 on an inventory, 2 for
+bad input or no supported library). It reads nested local ZIP records, not
+their central directory, and does not establish archive validity, signature
+validity, runtime linkage or classpath order. It does not scan application
+classes, custom paths or deeper levels. Obtain the original standalone
+libraries and use plan and migrate on those before rebuilding from source.
+The outer archive retains standard scan limits; up to 256 inner libraries
+share a separate 128 MiB expanded budget, 20,000 entries and 4 Mi characters
+of findings, with the existing 16 MiB per-entry limit.
