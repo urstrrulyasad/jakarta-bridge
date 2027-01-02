@@ -90,6 +90,24 @@ public final class NamespaceRules {
         return value.startsWith(prefix) && MANAGED_TASK_PROPERTIES.contains(value.substring(prefix.length()));
     }
 
+    // Standard BindingProvider context keys, statically confirmed in JAX-WS
+    // API 2.3.1 and the Jakarta EE 10 XML Web Services API.
+    private static final Set<String> BINDING_PROVIDER_PROPERTIES = Set.of(
+            "security.auth.username", "security.auth.password",
+            "service.endpoint.address", "session.maintain",
+            "soap.http.soapaction.use", "soap.http.soapaction.uri");
+
+    static String bindingProviderProperty(String value) {
+        String prefix = "javax.xml.ws.";
+        return value.startsWith(prefix) && BINDING_PROVIDER_PROPERTIES.contains(value.substring(prefix.length()))
+                ? "jakarta.xml.ws." + value.substring(prefix.length()) : value;
+    }
+
+    static boolean jakartaBindingProviderProperty(String value) {
+        String prefix = "jakarta.xml.ws.";
+        return value.startsWith(prefix) && BINDING_PROVIDER_PROPERTIES.contains(value.substring(prefix.length()));
+    }
+
     // Exact portable Persistence configuration properties and hints from the
     // Jakarta Persistence 3.1 and 3.2 specifications. The 3.1 introduction
     // explicitly describes the property namespace rename in 3.0. Do not
