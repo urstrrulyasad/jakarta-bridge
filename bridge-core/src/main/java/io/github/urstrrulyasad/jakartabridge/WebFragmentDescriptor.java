@@ -10,20 +10,43 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Minimal named, metadata-complete Servlet 3.0 fragment shared with Servlet 5.0. */
+/** Minimal named, metadata-complete Servlet 3.0/4.0 fragment shared with Servlet 5.0. */
 final class WebFragmentDescriptor {
     private static final String OLD = "http://java.sun.com/xml/ns/javaee";
+    private static final String JCP = "http://xmlns.jcp.org/xml/ns/javaee";
     private static final String TARGET = "https://jakarta.ee/xml/ns/jakartaee";
     private static final String XSI = XMLConstants.W3C_XML_SCHEMA_INSTANCE_NS_URI;
     private static final int MAX_BYTES = 256 * 1024;
     // The optional encoding declaration is intentionally restricted to these
     // two ASCII-compatible encodings. No inferred charset or BOM conversion.
-    private static final Pattern ROOT = Pattern.compile(
-            "\\A(?:<\\?xml\\s+version=\"1\\.0\"\\s+encoding=\"(UTF-8|ISO-8859-1)\"\\s*\\?>)?"
-                    + "\\s*<web-fragment\\s+xmlns=\"" + Pattern.quote(OLD) + "\"\\s+xmlns:xsi=\""
-                    + Pattern.quote(XSI) + "\"\\s+xsi:schemaLocation=\"" + Pattern.quote(OLD)
-                    + "\\s+https?://java\\.sun\\.com/xml/ns/javaee/web-fragment_3_0\\.xsd\""
-                    + "\\s+version=\"3\\.0\"\\s+metadata-complete=\"true\"\\s*>");
+    private static final Pattern XML_DECLARATION = Pattern.compile(
+            "<\\?xml\\s+version=\"1\\.0\"\\s+encoding=\"(UTF-8|ISO-8859-1)\"\\s*\\?>");
+
+    private static Pattern root(String namespace, String version) {
+        return Pattern.compile("<web-fragment\\s+xmlns=\"" + Pattern.quote(namespace) + "\"\\s+xmlns:xsi=\""
+                + Pattern.quote(XSI) + "\"\\s+xsi:schemaLocation=\"" + Pattern.quote(namespace)
+                + "\\s+https?://" + Pattern.quote(namespace.substring("http://".length()))
+                + "/web-fragment_" + version.replace('.', '_') + "\\.xsd\""
+                + "\\s+version=\"" + Pattern.quote(version) + "\"\\s+metadata-complete=\"true\"\\s*>");
+    }
+
+    private static final Pattern ROOT_3 = root(OLD, "3.0");
+    private static final Pattern ROOT_4 = root(JCP, "4.0");
+
+    // Skip only bounded XML whitespace and complete comments. A root-like
+    // token inside a comment must never be mistaken for the actual root.
+    private static int rootStart(String raw, int start) {
+        int pos = start;
+        while (pos < raw.length()) {
+            char c = raw.charAt(pos);
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\n') { pos++; continue; }
+            if (!raw.startsWith("<!--", pos)) return pos;
+            int end = raw.indexOf("-->", pos + 4);
+            if (end < 0) throw unsupported();
+            pos = end + 3;
+        }
+        throw unsupported();
+    }
 
     private WebFragmentDescriptor() {}
 
@@ -72,22 +95,29 @@ final class WebFragmentDescriptor {
             // The accepted ASCII header can be edited without touching any
             // bytes in the actual UTF-8 or Latin-1 document body.
             String raw = new String(bytes, StandardCharsets.ISO_8859_1);
-            var token = ROOT.matcher(raw);
-            if (!token.find()) throw unsupported();
-            String encoding = token.group(1) == null ? "UTF-8" : token.group(1);
-            check(TagLibraryDescriptor.parse(bytes, encoding), OLD, "3.0");
-            int start = raw.indexOf("<web-fragment");
+            var declaration = XML_DECLARATION.matcher(raw);
+            boolean declared = declaration.lookingAt();
+            String encoding = declared ? declaration.group(1) : "UTF-8";
+            int start = rootStart(raw, declared ? declaration.end() : 0);
+            var token = ROOT_3.matcher(raw).region(start, raw.length());
+            String old = OLD, version = "3.0";
+            if (!token.lookingAt()) {
+                token = ROOT_4.matcher(raw).region(start, raw.length());
+                old = JCP;
+                version = "4.0";
+                if (!token.lookingAt()) throw unsupported();
+            }
+            check(TagLibraryDescriptor.parse(bytes, encoding), old, version);
+            String schema = old.substring("http://".length()) + "/web-fragment_" + version.replace('.', '_') + ".xsd";
             String header = raw.substring(start, token.end())
-                    .replace("https://java.sun.com/xml/ns/javaee/web-fragment_3_0.xsd",
-                            TARGET + "/web-fragment_5_0.xsd")
-                    .replace("http://java.sun.com/xml/ns/javaee/web-fragment_3_0.xsd",
-                            TARGET + "/web-fragment_5_0.xsd")
-                    .replace(OLD, TARGET)
-                    .replace("version=\"3.0\"", "version=\"5.0\"");
+                    .replace("https://" + schema, TARGET + "/web-fragment_5_0.xsd")
+                    .replace("http://" + schema, TARGET + "/web-fragment_5_0.xsd")
+                    .replace(old, TARGET)
+                    .replace("version=\"" + version + "\"", "version=\"5.0\"");
             byte[] output = (raw.substring(0, start) + header + raw.substring(token.end()))
                     .getBytes(StandardCharsets.ISO_8859_1);
             check(TagLibraryDescriptor.parse(output, encoding), TARGET, "5.0");
-            mappings.add("Web-fragment schema: Servlet 3.0 -> Jakarta Servlet 5.0 (metadata-complete=true)");
+            mappings.add("Web-fragment schema: Servlet " + version + " -> Jakarta Servlet 5.0 (metadata-complete=true)");
             return output;
         } catch (Exception failure) {
             throw unsupported();

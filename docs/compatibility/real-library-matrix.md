@@ -355,14 +355,15 @@ or application support is certified.
 
 ### Minimal Servlet web-fragment descriptors
 
-The source bridge supports the exact namespace-qualified Servlet 3.0
-descriptor header at `META-INF/web-fragment.xml` with explicit
+The source bridge supports exact namespace-qualified Servlet 3.0 and 4.0
+descriptor headers at `META-INF/web-fragment.xml` with explicit
 `metadata-complete="true"`, a single fragment name, and optionally an
 empty distributable element. It updates the root namespace, schema location
 and descriptor version to the official
 [Jakarta Servlet 5.0 web-fragment schema](https://jakarta.ee/xml/ns/jakartaee/web-fragment_5_0.xsd).
 The explicit metadata-complete policy, original UTF-8 or ISO-8859-1 encoding
-and all bytes outside the root opening tag are preserved. No ordering,
+and all bytes outside the root opening tag (including any XML prolog
+comments) are preserved. No ordering,
 servlet, listener, security, or other unproved descriptor contents are
 converted or removed.
 
@@ -381,6 +382,18 @@ The implementation's actual rewritten descriptor bytes for both inputs
 validated against the official Jakarta Servlet 5.0 XSD with local schema
 dependencies and no network resolution. The original body and
 ISO-8859-1 declaration were byte-identical.
+
+The same narrow named/distributable subset is supported for Servlet 4.0,
+using its matching Java EE namespace and schema location. The original
+fragments from Apache Tomcat `tomcat-websocket`, `tomcat-jasper-el` and
+`tomcat-jasper` 9.0.98 validated against the Servlet 4.0 XSD shipped in
+`org.apache.tomcat:tomcat-servlet-api:9.0.98` (SHA-256
+`18085e7d8ad007c28bc50018437828fb6b88f65fabd774a1e4e6e8fbd2b7d757`).
+All three implementation-produced replacement fragments validated against
+the Jakarta Servlet 5.0 XSD offline, preserving original license/prolog
+comments, encoding declaration and all body bytes. The transformation
+support does not authorize these modular archives or bypass any remaining
+manifest, class, or metadata blockers.
 
 The actual source CLI scans now recognize both web-fragment migrations
 while retaining the unrelated ambiguous JaxWsPortClientInterceptor custom

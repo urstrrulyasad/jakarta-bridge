@@ -76,6 +76,47 @@ class WebFragmentDescriptorTest {
         }
     }
 
+    @Test void servlet4WithPrologCommentsPreservesEveryByteOutsideTheRootHeader() throws Exception {
+        String old4 = ROOT.replace("https://java.sun.com", "http://xmlns.jcp.org")
+                .replace("http://java.sun.com", "http://xmlns.jcp.org")
+                .replace("web-fragment_3_0.xsd", "web-fragment_4_0.xsd")
+                .replace("version=\"3.0\"", "version=\"4.0\"");
+        for (Charset charset : List.of(StandardCharsets.UTF_8, StandardCharsets.ISO_8859_1)) {
+            String prolog = "<?xml version=\"1.0\" encoding=\"" + charset.name()
+                    + "\"?>\r\n<!-- Café: <web-fragment decoy> -->\r\n<!-- Second comment -->\n";
+            Path input = jar((prolog + old4 + BODY).getBytes(charset));
+            Path output = directory.resolve("servlet4-" + charset.name() + ".jar");
+            var bridge = new JakartaBridge();
+            var report = bridge.scan(input);
+            assertTrue(report.eligible(), report.blockers().toString());
+            assertTrue(report.mappings().contains(
+                    "Web-fragment schema: Servlet 4.0 -> Jakarta Servlet 5.0 (metadata-complete=true)"));
+            bridge.transform(input, output);
+            String expected = prolog + old4.replace("web-fragment_4_0.xsd", "web-fragment_5_0.xsd")
+                    .replace("http://xmlns.jcp.org/xml/ns/javaee", "https://jakarta.ee/xml/ns/jakartaee")
+                    .replace("version=\"4.0\"", "version=\"5.0\"") + BODY;
+            assertArrayEquals(expected.getBytes(charset), Archive.read(output).get(0).data());
+            assertTrue(bridge.scan(output).eligible());
+            assertTrue(bridge.scan(output).mappings().isEmpty());
+            assertTrue(new LinkageVerifier().verify(output, List.of()).passed());
+        }
+        var bridge = new JakartaBridge();
+        for (String xml : List.of(
+                "<!--" + old4 + "-->" + old4.replace("version=\"4.0\"", "version=\"3.0\"") + BODY,
+                old4.replace("web-fragment_4_0.xsd", "web-fragment_3_0.xsd") + BODY,
+                "<!-- bad -- comment -->" + old4 + BODY,
+                "<?unknown not-xml?>" + old4 + BODY,
+                old4 + BODY.replace("<distributable/>", "<ordering/>"),
+                old4.replace("metadata-complete=\"true\"", "metadata-complete=\"false\"") + BODY,
+                old4.replace("xmlns.jcp.org", "example.test") + BODY)) {
+            Path input = jar(xml.getBytes(StandardCharsets.UTF_8));
+            Path output = directory.resolve(input.getFileName() + ".forbidden");
+            assertFalse(bridge.scan(input).eligible(), xml);
+            assertThrows(IOException.class, () -> bridge.transform(input, output));
+            assertFalse(Files.exists(output));
+        }
+    }
+
     @Test void absenceOfDistributableAndDefaultUTF8ArePreserved() throws Exception {
         String body = BODY.replace("  <distributable/>\n", "");
         Path input = jar((ROOT + body).getBytes(StandardCharsets.UTF_8));
