@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'io.github.urstrrulyasad.jakartabridge'
-version = '0.1.0'
+version = '0.2.0'
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -20,7 +20,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.urstrrulyasad.jakartabridge:bridge-core:0.1.0'
+    implementation 'io.github.urstrrulyasad.jakartabridge:bridge-core:0.2.0'
 }
 
 gradlePlugin {

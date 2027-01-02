@@ -4,7 +4,7 @@ Migration does not alter the original JAR. Keep the original in trusted storage
 and record both SHA-256 values when a verified migration succeeds.
 
 ```sh
-java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar migrate legacy.jar migrated.jar jakarta-api.jar --json
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar migrate legacy.jar migrated.jar jakarta-api.jar --json
 ```
 
 Store the successful report (which contains `inputSha256`, `outputSha256`
@@ -14,7 +14,7 @@ records. Review and test the generated artifact before deploying it.
 To recover an exact copy for a new destination:
 
 ```sh
-java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar rollback legacy.jar migrated.jar restored.jar INPUT_SHA256 OUTPUT_SHA256 --json
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar rollback legacy.jar migrated.jar restored.jar INPUT_SHA256 OUTPUT_SHA256 --json
 ```
 
 Replace the two digest placeholders with the exact recorded 64-character hex

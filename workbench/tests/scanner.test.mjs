@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { jvmAvailable, scanJar } from '../server/scanner.mjs';
 
-const built = existsSync(new URL('../../bridge-cli/target/bridge-cli-0.1.0-all.jar', import.meta.url));
+const built = existsSync(new URL('../../bridge-cli/target/bridge-cli-0.2.0-all.jar', import.meta.url));
 const integration = { skip: built ? false : 'Build bridge-cli with Maven for live scan tests' };
 
 // One stored ZIP entry. No downloaded binaries, generated code or external ZIP tools.

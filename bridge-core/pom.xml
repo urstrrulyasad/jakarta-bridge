@@ -1,6 +1,6 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0">
  <modelVersion>4.0.0</modelVersion>
- <parent><groupId>io.github.urstrrulyasad.jakartabridge</groupId><artifactId>jakarta-bridge</artifactId><version>0.1.0</version></parent>
+ <parent><groupId>io.github.urstrrulyasad.jakartabridge</groupId><artifactId>jakarta-bridge</artifactId><version>0.2.0</version></parent>
  <artifactId>bridge-core</artifactId>
  <dependencies>
   <dependency><groupId>org.ow2.asm</groupId><artifactId>asm</artifactId></dependency>
