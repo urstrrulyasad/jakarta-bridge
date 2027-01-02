@@ -180,5 +180,27 @@ class SelectedMembersTest {
         assertEquals(2,explicit.selectedReferences());
         assertEquals(runtime==17,explicit.passed());
         if(runtime==21) assertTrue(explicit.missing().stream().anyMatch(m->m.contains(OWNER+".value")));
+        var bridge=new JakartaBridge();
+        Path output=dir.resolve("output.jar");
+        byte[] original=Files.readAllBytes(client), companionBytes=Files.readAllBytes(mr);
+        assertThrows(IOException.class,()->bridge.migrateMembers(client,output,List.of(mr)));
+        assertThrows(IOException.class,()->bridge.migrateTargetMembers(client,output,List.of(mr),runtime==17?21:17));
+        assertThrows(IOException.class,()->bridge.migrateTargetMembers(client,output,List.of(mr,mr),runtime));
+        assertFalse(Files.exists(output));
+        var migration=bridge.migrateTargetMembers(client,output,List.of(mr),runtime);
+        assertEquals(explicit,migration.findings());
+        assertEquals(List.of(JakartaBridge.sha256(mr)),migration.classpathSha256());
+        assertEquals(JakartaBridge.sha256(client),migration.report().sha256());
+        assertEquals(runtime==17,Files.exists(output));
+        if(runtime==17) {
+            assertEquals(JakartaBridge.sha256(output),migration.outputSha256());
+            assertThrows(IOException.class,()->bridge.migrateTargetMembers(client,output,List.of(mr),runtime));
+            assertEquals(JakartaBridge.sha256(output),migration.outputSha256());
+        } else assertNull(migration.outputSha256());
+        assertArrayEquals(original,Files.readAllBytes(client));
+        assertArrayEquals(companionBytes,Files.readAllBytes(mr));
+        try(var entries=Files.list(dir)) {
+            assertFalse(entries.anyMatch(path->path.getFileName().toString().startsWith(".jakartabridge-")));
+        }
     }
 }

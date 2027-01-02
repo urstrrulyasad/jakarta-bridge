@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { copyFile, readFile, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWorkbench } from '../server/main.mjs';
@@ -60,6 +60,8 @@ async function memberFixture() {
     return file;
   };
   const input=pack('consumer','Consumer'),good=pack('good','Helper');
+  const goodClass=join(dir,'goodHelper.class');
+  await copyFile(join(dir,'example','Helper.class'),goodClass);
   const inspect=(file,exit)=>runLocal('java',['-jar','../bridge-cli/target/bridge-cli-0.2.0-all.jar',
     'verify-members',input,file,'--json'],exit);
   await writeFile(helper,'package example; public class Helper {}');
@@ -83,7 +85,43 @@ async function memberFixture() {
   const target=runLocal('java',['-jar','../bridge-cli/target/bridge-cli-0.2.0-all.jar',
     'verify-target-members',input,javaMajor,good,'--json'],0);
   assert.equal(JSON.parse(target).targetJava,Number(javaMajor));
-  return {pass:inspect(good,0),fail:inspect(bad,1),unknown:inspect(full,1),migrated,rejectedMigration,target,javaMajor};
+  // Build synthetic MR companions with the same working base class and
+  // alternative effective class bodies. No generated classes are executed.
+  const manifest=join(dir,'manifest.mf');
+  await writeFile(manifest,'Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n');
+  const mrCompanion=async(name,overlay)=>{
+    const root=join(dir,name), baseDir=join(root,'example');
+    const versionDir=join(root,'META-INF','versions','17','example');
+    await mkdir(baseDir,{recursive:true});
+    await mkdir(versionDir,{recursive:true});
+    await copyFile(goodClass,join(baseDir,'Helper.class'));
+    await copyFile(overlay,join(versionDir,'Helper.class'));
+    const archive=join(dir,name+'.jar');
+    // Use physical archive paths rather than jar --release (which rejects
+    // a changed public API, the very incompatibility this fixture tests).
+    runLocal('jar',['--create','--file',archive,'--manifest',manifest,'-C',root,'.']);
+    return archive;
+  };
+  const mrGood=await mrCompanion('mr-good',goodClass);
+  const mrBad=await mrCompanion('mr-bad',join(dir,'example','Helper.class'));
+  const mrOutput=join(dir,'mr-published.jar'),mrRejected=join(dir,'mr-rejected.jar');
+  const targetedMigrate=(dest,cp,exit)=>runLocal('java',['-jar','../bridge-cli/target/bridge-cli-0.2.0-all.jar',
+    'migrate-target-members',input,dest,javaMajor,...cp,'--json'],exit);
+  const targetedMigration=targetedMigrate(mrOutput,[mrGood,full],0);
+  const rejectedTargetedMigration=targetedMigrate(mrRejected,[mrBad,full],1);
+  const targetReceipt=JSON.parse(targetedMigration);
+  assert.equal(targetReceipt.targetJava,Number(javaMajor));
+  assert.equal(targetReceipt.inputSha256,await digest(input));
+  assert.equal(targetReceipt.outputSha256,await digest(mrOutput));
+  assert.deepEqual(targetReceipt.classpathSha256,[await digest(mrGood),await digest(full)]);
+  const rejectedTargetReceipt=JSON.parse(rejectedTargetedMigration);
+  assert.equal(rejectedTargetReceipt.targetJava,Number(javaMajor));
+  assert.equal(rejectedTargetReceipt.inputSha256,await digest(input));
+  assert.deepEqual(rejectedTargetReceipt.classpathSha256,[await digest(mrBad),await digest(full)]);
+  assert.equal(existsSync(mrRejected),false);
+  assert.equal(Object.hasOwn(rejectedTargetReceipt,'outputSha256'),false);
+  return {pass:inspect(good,0),fail:inspect(bad,1),unknown:inspect(full,1),migrated,rejectedMigration,target,javaMajor,
+    targetedMigration,rejectedTargetedMigration};
 }
 
 async function pomFixture() {
@@ -217,6 +255,22 @@ try {
   await chooseMember(Buffer.from(JSON.stringify(malformedTarget)));
   await memberPanel.getByRole('alert').waitFor();
   assert.equal(await memberPanel.getByText(/Reported target Java/).count(),0);
+  await chooseMember(members.targetedMigration);
+  await memberPanel.getByText(new RegExp('Reported target Java '+members.javaMajor)).waitFor();
+  await memberPanel.getByText('CLI reports candidate published').waitFor();
+  const targetedMigration=JSON.parse(members.targetedMigration);
+  await memberPanel.getByText(targetedMigration.outputSha256,{exact:true}).waitFor();
+  await memberPanel.locator('.comparison-target details summary').click();
+  assert.deepEqual(await memberPanel.locator('ol li code').allTextContents(),targetedMigration.classpathSha256);
+  await chooseMember(members.rejectedTargetedMigration);
+  await memberPanel.getByText(new RegExp('Reported target Java '+members.javaMajor)).waitFor();
+  await memberPanel.getByText('CLI reports no output published').waitFor();
+  assert.equal(await memberPanel.getByText('Output SHA-256:',{exact:false}).count(),0);
+  const forged={...JSON.parse(members.rejectedTargetedMigration),outputSha256:targetedMigration.outputSha256};
+  await chooseMember(Buffer.from(JSON.stringify(forged)));
+  await memberPanel.getByRole('alert').waitFor();
+  assert.equal(await memberPanel.getByText(/Reported target Java/).count(),0);
+  assert.equal(await memberPanel.locator('.comparison-target').count(),0);
   await chooseMember(members.unknown);
   await memberPanel.getByText('No matching references: compatibility unknown').waitFor();
   await chooseMember(members.fail);

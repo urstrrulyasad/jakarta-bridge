@@ -68,3 +68,25 @@ test('targeted member receipt identifies one explicit supported runtime',()=>{
   assert.throws(()=>read({...pass,targetJava:17}));
   assert.throws(()=>raw('{"targetJava":17,'+JSON.stringify({...targeted,targetJava:21}).slice(1)));
 });
+
+test('targeted migration requires both ordered archive digests and target Java',()=>{
+  const input='a'.repeat(64), companion='b'.repeat(64), output='d'.repeat(64);
+  const valid={...pass,command:'migrate-target-members',targetJava:17,inputSha256:input,
+    classpathSha256:[companion],outputSha256:output};
+  for(const targetJava of [17,21]) {
+    const parsed=read({...valid,targetJava});
+    assert.equal(parsed.targetJava,targetJava);
+    assert.deepEqual(parsed.receipt,{input,classpath:[companion],output});
+  }
+  const rejected={...valid,selectedMemberCheckPassed:false,missing:['unresolved'],outputSha256:undefined};
+  assert.equal(read(rejected).receipt.output,null);
+  for(const bad of [{targetJava:undefined},{targetJava:'17'},{targetJava:8},
+    {inputSha256:undefined},{classpathSha256:[]},{classpathSha256:[input]},
+    {classpathSha256:[companion,companion]},{outputSha256:null},{outputSha256:undefined}]) {
+    assert.throws(()=>read({...valid,...bad}));
+  }
+  assert.throws(()=>read({...rejected,outputSha256:output}));
+  assert.throws(()=>read({...valid,command:'migrate-members'}));
+  assert.throws(()=>read({...valid,command:'verify-target-members'}));
+  assert.throws(()=>raw('{"target\\u004aava":21,'+JSON.stringify(valid).slice(1)));
+});

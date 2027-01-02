@@ -76,6 +76,18 @@ public final class JakartaBridge {
     /** Opt-in static check against a fixed set of flat companion and API archives.
      * Use a trusted output directory on a filesystem supporting hard links. */
     public MemberMigration migrateMembers(Path input, Path output, List<Path> classpath) throws IOException {
+        return migrateMembers(input, output, classpath, 0);
+    }
+
+    /** Opt-in gate using the explicit deployment runtime view of companion archives.
+     * The consumer still obeys the ordinary transform restrictions. */
+    public MemberMigration migrateTargetMembers(Path input, Path output, List<Path> classpath, int targetJava) throws IOException {
+        if ((targetJava != 17 && targetJava != 21) || Runtime.version().feature() != targetJava)
+            throw new IOException("Run the selected target Java 17 or 21 JVM");
+        return migrateMembers(input, output, classpath, targetJava);
+    }
+
+    private MemberMigration migrateMembers(Path input, Path output, List<Path> classpath, int targetJava) throws IOException {
         if (classpath.isEmpty() || classpath.size() > 256)
             throw new IOException("Between 1 and 256 target archives required");
         Path destination = output.toAbsolutePath();
@@ -89,7 +101,9 @@ public final class JakartaBridge {
             Path candidate = sources.candidate();
             Report report = transform(source, candidate);
             String digest = sha256(candidate);
-            var findings = new LinkageVerifier().verifySelectedMembers(candidate, targets);
+            var verifier = new LinkageVerifier();
+            var findings = targetJava == 0 ? verifier.verifySelectedMembers(candidate, targets)
+                    : verifier.verifyTargetMembers(candidate, targets, targetJava);
             sources.requireUnchanged();
             if (!digest.equals(sha256(candidate))) throw new IOException("Candidate changed during verification");
             // Atomic create-if-absent; never fall back to a replacing rename or a partial copy.

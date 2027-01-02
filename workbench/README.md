@@ -160,3 +160,17 @@ or use target 21 on Java 21. Import the receipt into the same panel.
 It displays the declared target Java version and strictly accepts either
 17 or 21. This does not imply that the consumer or companion JARs were
 executed on that runtime. The workbench did not verify the declaration.
+
+For a versioned companion classpath, use the matching Java runtime to
+capture a targeted migration receipt, e.g. on Java 17:
+
+```sh
+java -jar bridge-cli/target/bridge-cli-0.2.0-all.jar migrate-target-members original.jar new.jar 17 companion.jar jakarta-api.jar --json > targeted-migration.json
+```
+
+In the same review panel, the targeted migration report identifies both the
+declared Java version (17 or 21) and the declared input and ordered
+companion archive digests. It shows the output digest only when the CLI
+reports publication, and explicitly distinguishes a completed rejection.
+This does not verify which classes a production runtime actually loads,
+nor does it hash any archive independently in the workbench.
