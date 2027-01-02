@@ -35,7 +35,7 @@ final class LogDiagnosticNames {
             int item = reader.getItem(i);
             if (item > 0 && reader.readByte(item - 1) == 8
                     && reader.readConst(i, buffer) instanceof String value
-                    && value.length() <= MAX_MESSAGE && (value.contains("'javax.") || value.contains("[javax."))) {
+                    && value.length() <= MAX_MESSAGE && (value.contains("'javax.") || value.contains("[javax.") || JspVariableNames.candidate(value))) {
                 candidate = true;
                 break;
             }
@@ -59,7 +59,7 @@ final class LogDiagnosticNames {
                 independentlyReferenced.add(type);
         }
         exceptionTypes.addAll(independentlyReferenced);
-        boolean changed = false;
+        boolean changed = JspVariableNames.rewrite(node, mappings);
         for (var method : node.methods) for (var insn : method.instructions) {
             if (!(insn instanceof LdcInsnNode ldc) || !(ldc.cst instanceof String value)
                     || value.length() > MAX_MESSAGE || !NamespaceRules.containsLegacy(value)) continue;
