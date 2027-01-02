@@ -99,6 +99,8 @@ dependencies {
     } else {
         implementation 'example.resolved:wrapper:1.0'
     }
+    if (providers.gradleProperty('unresolvableRuntime').isPresent()) runtimeOnly 'example.resolved:missing-runtime:1.0'
+    if (providers.gradleProperty('unresolvableProduction').isPresent()) implementation 'example.resolved:missing-production:1.0'
     if (providers.gradleProperty('upgrade').isPresent()) implementation 'example.resolved:legacy:2.0'
     if (providers.gradleProperty('ambiguous').isPresent()) implementation 'example.resolved:legacy:1.0:extra'
 }
@@ -119,7 +121,7 @@ jakartaBridge {
     if (providers.gradleProperty('targetCopy').isPresent()) targetClasspath.from(files('old-copy.jar'))
 }
 GRADLE
-run() { "$GRADLE" --offline --daemon --console=plain --max-workers=2 -PbridgeRepository="$BRIDGE_REPOSITORY" "$@"; }
+run() { "$GRADLE" --offline --daemon --console=plain --warning-mode all --max-workers=2 -PbridgeRepository="$BRIDGE_REPOSITORY" "$@"; }
 fail() {
     local log="$1" diagnostic="$2"; shift 2
     if run "$@" >"$log" 2>&1; then echo "Unexpected success: $*"; exit 1; fi
@@ -141,22 +143,25 @@ fail test-config.log 'inputConfiguration must be compileClasspath or runtimeClas
 fail target-original.log 'Target classpath contains original resolved input' "$PIN" -PtargetHasOriginal "$GOAL"
 fail target-copy.log 'Target classpath contains original resolved input' "$PIN" -PtargetCopy "$GOAL"
 fail missing-api.log 'Static Jakarta linkage check failed' "$PIN" -PmissingTarget "$GOAL"
-run "$PIN" "$GOAL" >migration.log
+run "$PIN" "$GOAL" >migration.log 2>&1
 grep -Fq "Resolved input example.resolved:legacy:1.0 SHA-256 $SUM (runtimeClasspath)" migration.log
 test -f build/migrated.jar
 output="$(sha256sum build/migrated.jar)"
-run "$PIN" jakartaBridgeVerify >verify.log
+run "$PIN" jakartaBridgeVerify >verify.log 2>&1
 grep -Fq 'Static Jakarta checks passed' verify.log
 if run "$PIN" "$GOAL" >repeat.log 2>&1; then echo 'Overwrote migrated candidate'; exit 1; fi
 grep -Fq 'Output already exists' repeat.log
 test "$output" = "$(sha256sum build/migrated.jar)"
-run "$PIN" -PcompileOnlyInput -Pconfiguration=compileClasspath -Pout=compile.jar "$GOAL" >compile.log
+run "$PIN" -PcompileOnlyInput -PunresolvableRuntime -Pconfiguration=compileClasspath -Pout=compile.jar "$GOAL" >compile.log 2>&1
 grep -Fq "Resolved input example.resolved:legacy:1.0 SHA-256 $SUM (compileClasspath)" compile.log
-run -PfileMode -Pout=explicit.jar "$GOAL" >file.log
+run -PfileMode -PunresolvableProduction -Pout=explicit.jar "$GOAL" >file.log 2>&1
 test "$(sha256sum build/compile.jar | cut -d' ' -f1)" = "$(sha256sum build/explicit.jar | cut -d' ' -f1)"
 test "$(sha256sum build/migrated.jar | cut -d' ' -f1)" = "$(sha256sum build/explicit.jar | cut -d' ' -f1)"
 test "$before" = "$(sha256sum legacy1.jar legacy2.jar old-copy.jar modern.jar build.gradle settings.gradle gradle.properties; find repo -type f -print0 | sort -z | xargs -0 sha256sum)"
 if find private-tmp -maxdepth 1 -type d -name 'jb-gradle-resolved-*' | grep -q .; then
     echo 'Resolved input snapshot was not cleaned up'; exit 1
+fi
+if grep -Fq 'Task.project at execution time' ./*.log; then
+    echo 'Deprecated task-time Project access'; exit 1
 fi
 echo 'Gradle exact transitive module selection, version/hash/ambiguity/scope refusal, target isolation, migration and original preservation passed.'

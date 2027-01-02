@@ -6,6 +6,9 @@ import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.artifacts.ArtifactCollection;
+import java.util.HashMap;
+import java.util.Map;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.RegularFileProperty;
 import java.io.IOException;
@@ -41,11 +44,22 @@ public final class BridgePlugin implements Plugin<Project> {
             task.setDescription("Scan resolved JAR dependencies without transformation or class loading");
             task.doLast(t -> scan(t, options));
         });
+        // Capture lazy artifact collections during project configuration, not
+        // Project/Configuration objects from the executing task. Merely obtaining
+        // the collections does not resolve either production classpath.
+        Map<String, ArtifactCollection> inputArtifacts = new HashMap<>();
+        project.afterEvaluate(evaluated -> {
+            for (String name : ResolvedInput.PRODUCTION) {
+                var configuration = evaluated.getConfigurations().findByName(name);
+                if (configuration != null && configuration.isCanBeResolved())
+                    inputArtifacts.put(name, configuration.getIncoming().getArtifacts());
+            }
+        });
         project.getTasks().register("jakartaBridgeMigrate", task -> {
             task.notCompatibleWithConfigurationCache("JakartaBridge resolves explicit local artifacts at execution time");
             task.setGroup("jakarta bridge");
             task.setDescription("Migrate one explicitly selected input JAR after checking Jakarta linkage");
-            task.doLast(t -> migrate(t, options));
+            task.doLast(t -> migrate(t, options, inputArtifacts));
         });
         project.getTasks().register("jakartaBridgeVerify", task -> {
             task.notCompatibleWithConfigurationCache("JakartaBridge resolves explicit local artifacts at execution time");
@@ -108,9 +122,9 @@ public final class BridgePlugin implements Plugin<Project> {
         }
     }
 
-    private static void migrate(Task task, BridgeExtension options) {
+    private static void migrate(Task task, BridgeExtension options, Map<String, ArtifactCollection> inputArtifacts) {
         Path output = require(options.getOutputJar(), "outputJar");
-        try (ResolvedInput selected = ResolvedInput.select(task.getProject(), options)) {
+        try (ResolvedInput selected = ResolvedInput.select(inputArtifacts, options)) {
             Path input = selected == null ? require(options.getInputJar(), "inputJar") : selected.snapshot();
             List<Path> targets = targetJars(options.getTargetClasspath());
             // Inputs and output must be JARs. Publishing to any existing file is forbidden by core.

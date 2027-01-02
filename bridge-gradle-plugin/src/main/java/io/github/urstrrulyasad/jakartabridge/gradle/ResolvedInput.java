@@ -1,7 +1,7 @@
 package io.github.urstrrulyasad.jakartabridge.gradle;
 
 import io.github.urstrrulyasad.jakartabridge.JakartaBridge;
-import org.gradle.api.Project;
+import org.gradle.api.artifacts.ArtifactCollection;
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.artifacts.result.ResolvedArtifactResult;
 
@@ -15,6 +15,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** An exact selected module's reviewed bytes, privately snapshotted before migration. */
@@ -22,7 +23,7 @@ final class ResolvedInput implements AutoCloseable {
     private static final long MAX_JAR = 128L * 1024 * 1024;
     private static final long MAX_TARGET_BYTES = 256L * 1024 * 1024;
     private static final int MAX_RESOLVED_ARTIFACTS = 4096;
-    private static final Set<String> PRODUCTION = Set.of("compileClasspath", "runtimeClasspath");
+    static final Set<String> PRODUCTION = Set.of("compileClasspath", "runtimeClasspath");
 
     private final String coordinate, sha256, configuration;
     private final Path original, directory, snapshot;
@@ -44,7 +45,7 @@ final class ResolvedInput implements AutoCloseable {
     String configuration() { return configuration; }
     Path snapshot() { return snapshot; }
 
-    static ResolvedInput select(Project project, BridgeExtension options) throws IOException {
+    static ResolvedInput select(Map<String, ArtifactCollection> inputArtifacts, BridgeExtension options) throws IOException {
         String coordinate = options.getInputModuleCoordinate().getOrNull();
         String expected = options.getInputModuleSha256().getOrNull();
         if (coordinate == null && expected == null) return null; // existing explicit file mode
@@ -57,10 +58,10 @@ final class ResolvedInput implements AutoCloseable {
         String configuration = options.getInputConfiguration().get();
         if (!PRODUCTION.contains(configuration))
             throw new IOException("inputConfiguration must be compileClasspath or runtimeClasspath");
-        var graph = project.getConfigurations().findByName(configuration);
-        if (graph == null || !graph.isCanBeResolved())
+        var collection = inputArtifacts.get(configuration);
+        if (collection == null)
             throw new IOException("Cannot resolve production input configuration " + configuration);
-        var artifacts = graph.getIncoming().getArtifacts().getArtifacts();
+        var artifacts = collection.getArtifacts();
         if (artifacts.size() > MAX_RESOLVED_ARTIFACTS)
             throw new IOException("Resolved input artifact count limit");
         var matching = new ArrayList<ResolvedArtifactResult>();
