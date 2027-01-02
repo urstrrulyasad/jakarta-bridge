@@ -66,6 +66,12 @@ final class TagLibraryDescriptor {
     }
 
     static Element parse(byte[] bytes) throws Exception {
+        return parse(bytes, "UTF-8");
+    }
+
+    /** Same hardened parser for descriptors with an explicitly supported encoding. */
+    static Element parse(byte[] bytes, String expectedEncoding) throws Exception {
+        if (!Set.of("UTF-8", "ISO-8859-1").contains(expectedEncoding)) throw unsupported();
         var factory = DocumentBuilderFactory.newDefaultInstance();
         factory.setNamespaceAware(true);
         factory.setXIncludeAware(false);
@@ -82,8 +88,9 @@ final class TagLibraryDescriptor {
         });
         parser.setEntityResolver((publicId, systemId) -> { throw new SAXException("External entity"); });
         var document = parser.parse(new ByteArrayInputStream(bytes));
-        if (document.getXmlEncoding() != null && !document.getXmlEncoding().equalsIgnoreCase("UTF-8"))
-            throw unsupported();
+        String actualEncoding = document.getXmlEncoding();
+        if (actualEncoding == null ? !expectedEncoding.equals("UTF-8")
+                : !actualEncoding.equalsIgnoreCase(expectedEncoding)) throw unsupported();
         for (Node node = document.getFirstChild(); node != null; node = node.getNextSibling())
             if (node.getNodeType() != Node.ELEMENT_NODE && node.getNodeType() != Node.COMMENT_NODE)
                 throw unsupported();
