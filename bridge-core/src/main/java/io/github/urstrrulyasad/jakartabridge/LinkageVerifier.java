@@ -62,6 +62,7 @@ public final class LinkageVerifier {
                 requireRuntimeVersion(entry.data(), entry.name().substring(0, entry.name().length() - 6));
                 ClassReader reader = new ClassReader(entry.data());
                 String caller = reader.getClassName();
+                types.addAll(JspVariableNames.references(reader));
                 // A non-null delegate ensures ASM visits nested annotations and record components.
                 ClassVisitor visitor = new ClassVisitor(Opcodes.ASM9, new ClassWriter(0)) {
                     @Override public void visit(int v, int a, String n, String sig, String parent, String[] interfaces) {
