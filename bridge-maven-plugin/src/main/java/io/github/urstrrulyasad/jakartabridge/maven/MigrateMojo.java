@@ -2,9 +2,6 @@ package io.github.urstrrulyasad.jakartabridge.maven;
 
 import io.github.urstrrulyasad.jakartabridge.JakartaBridge;
 import java.io.File;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.*;
@@ -19,12 +16,7 @@ public final class MigrateMojo extends AbstractMojo {
 
     @Override public void execute() throws MojoExecutionException {
         try {
-            var cp = new ArrayList<Path>();
-            for (var artifact : project.getArtifacts()) {
-                File file = artifact.getFile();
-                if (file != null && file.isFile() && file.getName().endsWith(".jar")
-                        && !Files.isSameFile(input.toPath(), file.toPath())) cp.add(file.toPath());
-            }
+            var cp = ResolvedClasspath.production(project, input.toPath());
             var result = new JakartaBridge().migrate(input.toPath(), output.toPath(), cp);
             getLog().info("Static linkage passed. Input SHA-256 " + result.report().sha256()
                     + "; output SHA-256 " + result.outputSha256());

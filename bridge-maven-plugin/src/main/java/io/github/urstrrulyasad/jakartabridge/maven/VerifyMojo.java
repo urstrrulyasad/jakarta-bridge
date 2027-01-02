@@ -6,18 +6,14 @@ import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.*;
 import org.apache.maven.project.MavenProject;
 import java.io.File;
-import java.nio.file.Path;
-import java.util.*;
-/** Verify Jakarta references using resolved dependency JARs and the running JDK. */
-@Mojo(name="verify", requiresDependencyResolution=ResolutionScope.TEST, threadSafe=true)
+/** Verify Jakarta references using resolved compile/runtime dependency JARs (including provided APIs) and the running JDK. */
+@Mojo(name="verify", requiresDependencyResolution=ResolutionScope.COMPILE_PLUS_RUNTIME, threadSafe=true)
 public final class VerifyMojo extends AbstractMojo {
     @Parameter(defaultValue="${project}",readonly=true,required=true) private MavenProject project;
     @Parameter(property="jakartaBridge.input",required=true) private File input;
     public void execute() throws MojoExecutionException, MojoFailureException {
         try {
-            var cp=new ArrayList<Path>();
-            for(var a:project.getArtifacts()) if(a.getFile()!=null && a.getFile().isFile() && a.getFile().getName().endsWith(".jar")
-                && !java.nio.file.Files.isSameFile(input.toPath(),a.getFile().toPath())) cp.add(a.getFile().toPath());
+            var cp = ResolvedClasspath.production(project, input.toPath());
             var r=new LinkageVerifier().verify(input.toPath(), cp);
             r.missing().forEach(x -> getLog().error(x));
             if(!r.passed()) throw new MojoFailureException("Static Jakarta linkage check failed");
