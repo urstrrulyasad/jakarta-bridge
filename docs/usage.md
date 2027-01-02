@@ -71,3 +71,14 @@ libraries and use plan and migrate on those before rebuilding from source.
 The outer archive retains standard scan limits; up to 256 inner libraries
 share a separate 128 MiB expanded budget, 20,000 entries and 4 Mi characters
 of findings, with the existing 16 MiB per-entry limit.
+
+## Servlet attribute strings
+
+Bytecode may contain inlined Servlet API request/context attribute names. The
+tool maps exact shared Servlet 4.0 / Jakarta Servlet 6.1 constants defined by
+`RequestDispatcher`, `AsyncContext` and `ServletContext` (for example
+`javax.servlet.include.path_info`) to their Jakarta spelling. Static linkage
+does not look for a class with one of these exact attribute-string names.
+Similar-looking strings, slash-form class names, class descriptors and typed
+bytecode references remain subject to normal migration and linkage checks.
+This limited allowlist is not a general property-name or string replacement.

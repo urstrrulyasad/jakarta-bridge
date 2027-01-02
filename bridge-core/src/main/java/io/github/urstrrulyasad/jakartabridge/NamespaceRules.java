@@ -46,6 +46,30 @@ public final class NamespaceRules {
         return !first;
     }
 
+    // Constant values shared by javax Servlet 4.0 and Jakarta Servlet 6.1:
+    // RequestDispatcher, AsyncContext and ServletContext. Not package prefixes.
+    private static final Set<String> SERVLET_ATTRIBUTES = Set.of(
+        "forward.request_uri", "forward.context_path", "forward.mapping",
+        "forward.path_info", "forward.servlet_path", "forward.query_string",
+        "include.request_uri", "include.context_path", "include.mapping",
+        "include.path_info", "include.servlet_path", "include.query_string",
+        "error.exception", "error.exception_type", "error.message", "error.request_uri",
+        "error.servlet_name", "error.status_code",
+        "async.request_uri", "async.context_path", "async.mapping", "async.path_info",
+        "async.servlet_path", "async.query_string", "context.tempdir", "context.orderedLibs");
+
+    static String servletAttribute(String value) {
+        String prefix = "javax.servlet.";
+        if (value.startsWith(prefix) && SERVLET_ATTRIBUTES.contains(value.substring(prefix.length())))
+            return "jakarta.servlet." + value.substring(prefix.length());
+        return value;
+    }
+
+    static boolean jakartaServletAttribute(String value) {
+        String prefix = "jakarta.servlet.";
+        return value.startsWith(prefix) && SERVLET_ATTRIBUTES.contains(value.substring(prefix.length()));
+    }
+
     /** Exact binary/internal names, Class.forName array names and object descriptors only. */
     static String reflectiveType(String value) {
         int dimensions = 0;
