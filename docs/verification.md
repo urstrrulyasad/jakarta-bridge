@@ -98,3 +98,26 @@ instead of editing evidence. No JAR is executed by preflight.
 This is a consistency check for trusted local builds, not an authenticated
 attestation. It does not check registry availability, the entire JDK/Spring
 matrix, Gradle, signatures or production readiness, and publishes nothing.
+
+## Generated migration performance baseline
+
+Use the trusted development checkout and its own shaded CLI after a successful
+clean verify. Run each size on JDK 17 and JDK 21, on an otherwise idle machine:
+
+    java -Xmx256m -cp bridge-cli/target/bridge-cli-0.2.0-all.jar scripts/BridgeBenchmark.java 10
+    java -Xmx256m -cp bridge-cli/target/bridge-cli-0.2.0-all.jar scripts/BridgeBenchmark.java 100
+    java -Xmx256m -cp bridge-cli/target/bridge-cli-0.2.0-all.jar scripts/BridgeBenchmark.java 1000
+
+Each run creates flat JARs with one servlet field per class and a synthetic
+target API. No application classes are loaded. After three warmups, 20
+iterations measure scan and full migration (including a second scan, static
+linkage, temporary I/O and publication to a private temporary directory).
+Times are nearest-rank median and p95 in microseconds, excluding JVM startup,
+fixture generation, assertions and cleanup. Require exit 0: input preservation,
+the exact change count, repeatable output bytes within this run, successful
+static linkage, and rejection without a target are mandatory.
+
+Keep the JSON with the CLI digest, source commit, JVM build, host and storage
+details for comparisons on equivalent machines. The heap limit is not measured
+peak usage. Results are not cold CLI latency, a production workload or a
+hardware-independent performance threshold.
