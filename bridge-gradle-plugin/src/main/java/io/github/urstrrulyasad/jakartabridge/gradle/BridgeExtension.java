@@ -9,6 +9,10 @@ public interface BridgeExtension {
     ConfigurableFileCollection getScanClasspath();
     ConfigurableFileCollection getTargetClasspath();
     RegularFileProperty getInputJar();
+    /** Alternative to inputJar: exact selected external module and reviewed bytes. */
+    Property<String> getInputModuleCoordinate();
+    Property<String> getInputModuleSha256();
+    Property<String> getInputConfiguration();
     RegularFileProperty getOutputJar();
     RegularFileProperty getScanReport();
     /** Independent inputs for the explicit structural closure task. */

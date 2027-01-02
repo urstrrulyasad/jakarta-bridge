@@ -23,6 +23,7 @@ public final class BridgePlugin implements Plugin<Project> {
         BridgeExtension options = project.getExtensions().create("jakartaBridge", BridgeExtension.class);
         options.getFailOnBlockers().convention(false);
         options.getFailOnLegacy().convention(false);
+        options.getInputConfiguration().convention("runtimeClasspath");
         project.getPluginManager().withPlugin("java", ignored -> options.getScanClasspath()
                 .convention((Object) project.getConfigurations().getByName("runtimeClasspath")));
         project.getPluginManager().withPlugin("java", ignored -> options.getClosureClasspath()
@@ -108,19 +109,22 @@ public final class BridgePlugin implements Plugin<Project> {
     }
 
     private static void migrate(Task task, BridgeExtension options) {
-        Path input = require(options.getInputJar(), "inputJar");
         Path output = require(options.getOutputJar(), "outputJar");
-        try {
+        try (ResolvedInput selected = ResolvedInput.select(task.getProject(), options)) {
+            Path input = selected == null ? require(options.getInputJar(), "inputJar") : selected.snapshot();
             List<Path> targets = targetJars(options.getTargetClasspath());
             // Inputs and output must be JARs. Publishing to any existing file is forbidden by core.
             if (!input.toString().toLowerCase(Locale.ROOT).endsWith(".jar")
                     || !output.toString().toLowerCase(Locale.ROOT).endsWith(".jar")
                     || !Files.isRegularFile(input, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Expected input and output JARs");
+            if (selected != null) selected.checkTargets(targets);
             if (output.getParent() == null) throw new IOException("Output directory required");
             Files.createDirectories(output.getParent());
             var result = new JakartaBridge().migrate(input, output, targets);
+            if (selected != null) task.getLogger().lifecycle("Resolved input {} SHA-256 {} ({})",
+                    selected.coordinate(), selected.sha256(), selected.configuration());
             task.getLogger().lifecycle("Migrated {} -> {} sha256={} (static Jakarta checks passed, behavioral compatibility unverified)",
-                    input.getFileName(), output.getFileName(), result.outputSha256());
+                    selected == null ? input.getFileName() : selected.coordinate(), output.getFileName(), result.outputSha256());
         } catch (IOException failure) {
             throw new GradleException("JakartaBridge migration refused: " + failure.getMessage(), failure);
         }
