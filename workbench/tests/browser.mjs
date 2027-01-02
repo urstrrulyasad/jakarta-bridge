@@ -44,6 +44,27 @@ async function comparisonFixture() {
     'compare-targets',candidate,'--left',a,'--right',b,'--json'],exit);
   return {bothFail:compare(left,right,1),half:compare(full,right,1),bothPass:compare(full,full,0)};
 }
+async function memberFixture() {
+  const dir=join(fixture,'members');
+  await mkdir(dir);
+  const helper=join(dir,'Helper.java'),client=join(dir,'Consumer.java'),other=join(dir,'Other.java');
+  await writeFile(helper,'package example; public class Helper { public static void call() {} }');
+  await writeFile(other,'package example; public class Other { public static void run() {} }');
+  await writeFile(client,'package example; public class Consumer { void use() { Helper.call(); Other.run(); } }');
+  runLocal('javac',['--release','17','-d',dir,helper,other,client]);
+  const pack=(name,owner)=>{
+    const file=join(dir,name+'.jar');
+    runLocal('jar',['--create','--file',file,'-C',dir,'example/'+owner+'.class']);
+    return file;
+  };
+  const input=pack('consumer','Consumer'),good=pack('good','Helper');
+  const inspect=(file,exit)=>runLocal('java',['-jar','../bridge-cli/target/bridge-cli-0.2.0-all.jar',
+    'verify-members',input,file,'--json'],exit);
+  await writeFile(helper,'package example; public class Helper {}');
+  runLocal('javac',['--release','17','-d',dir,helper]);
+  return {pass:inspect(good,0),fail:inspect(pack('bad','Helper'),1),unknown:inspect(join(fixture,'full.jar'),1)};
+}
+
 async function pomFixture() {
   const root=join(fixture,'pom-files'), maven=join(root,'META-INF','maven','example','library');
   await mkdir(maven,{recursive:true});
@@ -143,6 +164,34 @@ try {
   page.off('request',compareCollect);
   assert.deepEqual(comparisonRequests,[]);
   assert.ok(!(await comparePanel.innerText()).includes('private-comparison.json'));
+  // Import CLI receipts from compiled fixtures. Never run the generated classes.
+  const members=await memberFixture();
+  const memberPanel=page.locator('.member-review');
+  await memberPanel.locator('summary').click();
+  const chooseMember=buffer=>memberPanel.locator('input').setInputFiles({
+    name:'private-members.json',mimeType:'application/json',buffer});
+  const memberRequests=[];
+  const recordMember=req=>memberRequests.push(req.method());
+  page.on('request',recordMember);
+  await chooseMember(members.pass);
+  await memberPanel.getByText('Reported pass for selected checks only').waitFor();
+  await memberPanel.getByText('Selected references: 1 · Outside supplied companions: 1').waitFor();
+  await chooseMember(members.unknown);
+  await memberPanel.getByText('No matching references: compatibility unknown').waitFor();
+  await chooseMember(members.fail);
+  await memberPanel.getByText(/Unresolved selected companion direct declaration method example\/Helper\.call/).waitFor();
+  await chooseMember(Buffer.from('{"private-data":1}'));
+  await memberPanel.getByRole('alert').waitFor();
+  assert.equal(await memberPanel.locator('.findings').count(),0);
+  assert.ok(!(await memberPanel.innerText()).includes('private'));
+  await chooseMember(members.pass);
+  await memberPanel.getByRole('button',{name:'Clear member report'}).click();
+  assert.equal(await memberPanel.locator('.verdict').count(),0);
+  await chooseMember(members.fail);
+  await memberPanel.getByText('Reported failure or unproven declaration').waitFor();
+  assert.equal(await memberPanel.locator('input').inputValue(),'');
+  page.off('request',recordMember);
+  assert.deepEqual(memberRequests,[]);
   // Real CLI receipts from synthetic embedded POMs (never resolved or executed).
   const poms=await pomFixture();
   const pomPanel=page.locator('.pom-review');
@@ -207,15 +256,18 @@ try {
   assert.equal(await page.locator('.comparison input').inputValue(),'');
   assert.equal(await page.locator('.pom-preview').count(),0);
   assert.equal(await page.locator('.pom-review input').inputValue(),'');
+  assert.equal(await memberPanel.locator('.verdict').count(),0);
+  assert.equal(await memberPanel.locator('input').inputValue(),'');
   await page.getByRole('button',{name:'Sign out'}).click();
   await login('reader');
   assert.equal(await page.locator('.comparison').count(),0);
   assert.equal(await page.locator('.pom-review').count(),0);
+  assert.equal(await memberPanel.count(),0);
   await page.locator('#report').waitFor();
   assert.equal(await page.locator('#artifact').count(),0);
   assert.equal(await page.evaluate(()=>localStorage.length+sessionStorage.length),0);
   assert.deepEqual(unexpected,[]);
-  console.log('PASS: local sign-in, real CLI plan, target comparison and POM review, zero preview uploads, manifest, downloads, Java scan, mobile, sign-out and reader history');
+  console.log('PASS: local sign-in, real CLI plan, target comparison, selected member and POM review, zero preview uploads, manifest, downloads, Java scan, mobile, sign-out and reader history');
 } finally {
   await browser?.close();
   if (fixture) await rm(fixture,{recursive:true,force:true});
