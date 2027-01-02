@@ -1,0 +1,88 @@
+package io.github.urstrrulyasad.jakartabridge;
+
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+
+import java.util.HashSet;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Exact quoted type references in direct Commons Logging calls, not arbitrary strings. */
+final class LogDiagnosticNames {
+    private static final Set<String> LEVELS = Set.of("trace", "debug", "info", "warn", "error", "fatal");
+    private static final Pattern QUOTED = Pattern.compile("'([^']{1,512})'");
+    private static final int MAX_MESSAGE = 1024;
+
+    private LogDiagnosticNames() {}
+
+    /**
+     * A quoted message token is supported only when an independent exact type
+     * literal in the same class is already subject to the ordinary remapper
+     * and linkage verifier. Other occurrences of the string still go through
+     * the existing conservative checks.
+     */
+    static ClassNode rewrite(ClassReader reader, Set<String> mappings) {
+        char[] buffer = new char[reader.getMaxStringLength()];
+        boolean candidate = false;
+        for (int i = 1; i < reader.getItemCount(); i++) {
+            int item = reader.getItem(i);
+            if (item > 0 && reader.readByte(item - 1) == 8
+                    && reader.readConst(i, buffer) instanceof String value
+                    && value.length() <= MAX_MESSAGE && value.contains("'javax.")) {
+                candidate = true;
+                break;
+            }
+        }
+        if (!candidate) return null;
+        ClassNode node = new ClassNode(Opcodes.ASM9);
+        reader.accept(node, 0);
+        Set<String> independentlyReferenced = new HashSet<>();
+        for (var method : node.methods) for (var insn : method.instructions) {
+            if (!(insn instanceof LdcInsnNode ldc)) continue;
+            String type = ldc.cst instanceof String s ? NamespaceRules.reflectiveType(s)
+                    : ldc.cst instanceof Type t && t.getSort() == Type.OBJECT ? t.getInternalName() : null;
+            if (type != null && !NamespaceRules.internalName(type).equals(type))
+                independentlyReferenced.add(type);
+        }
+        boolean changed = false;
+        for (var method : node.methods) for (var insn : method.instructions) {
+            if (!(insn instanceof LdcInsnNode ldc) || !(ldc.cst instanceof String value)
+                    || !(insn.getNext() instanceof MethodInsnNode call)
+                    || call.getOpcode() != Opcodes.INVOKEINTERFACE || !call.itf
+                    || !call.owner.equals("org/apache/commons/logging/Log")
+                    || !call.desc.equals("(Ljava/lang/Object;)V") || !LEVELS.contains(call.name)) continue;
+            Set<String> local = new HashSet<>();
+            String replacement = rewriteMessage(value, independentlyReferenced, local);
+            if (!replacement.equals(value)) {
+                ldc.cst = replacement;
+                mappings.addAll(local);
+                changed = true;
+            }
+        }
+        return changed ? node : null;
+    }
+
+    private static String rewriteMessage(String value, Set<String> independentlyReferenced, Set<String> mappings) {
+        if (value.length() > MAX_MESSAGE || !NamespaceRules.containsLegacy(value)) return value;
+        Matcher matcher = QUOTED.matcher(value);
+        StringBuilder result = new StringBuilder();
+        while (matcher.find()) {
+            String type = matcher.group(1);
+            String internal = NamespaceRules.reflectiveType(type);
+            if (type.startsWith("javax.") && internal != null && independentlyReferenced.contains(internal)
+                    && type.equals(internal.replace('/', '.'))) {
+                String mapped = NamespaceRules.internalName(internal).replace('/', '.');
+                matcher.appendReplacement(result, Matcher.quoteReplacement("'" + mapped + "'"));
+                mappings.add("Quoted logging type name: " + type + " -> " + mapped);
+            }
+        }
+        matcher.appendTail(result);
+        String replacement = result.toString();
+        return NamespaceRules.containsLegacy(replacement) ? value : replacement;
+    }
+}
