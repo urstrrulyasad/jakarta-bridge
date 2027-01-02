@@ -90,6 +90,44 @@ class CallbackTest {
                 verifier.verify(migrated,List.of(layeredApi(true,21,false))).passed());
     }
 
+    private static ClassWriter versioned(int version, String name, int flags, String... interfaces) {
+        var w = new ClassWriter(0);
+        w.visit(version, flags, name, null, OBJECT, interfaces);
+        return w;
+    }
+
+    @Test void deploymentJdkChecksBothClassesAndResolvedApiButNotUnusedDependencies() throws Exception {
+        var verifier = new LinkageVerifier();
+        Path normal = jar(type(CLIENT, ACC_PUBLIC, OBJECT, CALLBACK));
+        Path newer = jar(versioned(V21, CLIENT, ACC_PUBLIC, CALLBACK));
+        Path api17 = jar(type(CALLBACK, INTERFACE, OBJECT));
+        Path api21 = jar(versioned(V21, CALLBACK, INTERFACE));
+        boolean compatible = Runtime.version().feature() >= 21;
+        assertEquals(compatible, verifier.verify(newer, List.of(api17)).passed());
+        assertEquals(compatible, verifier.verify(normal, List.of(api21)).passed());
+        Path mixed = jar(type(CALLBACK, INTERFACE, OBJECT),
+                versioned(V17 | V_PREVIEW, "unused/Preview", ACC_PUBLIC));
+        assertTrue(verifier.verify(normal, List.of(mixed)).passed());
+    }
+
+    @Test void unsupportedVersionsBlockPublicationWithAClassSpecificFinding() throws Exception {
+        var legacy = jar(type(CLIENT, ACC_PUBLIC, OBJECT, OLD));
+        Path out = dir.resolve("callback-output.jar");
+        for (int version : new int[]{V17 | V_PREVIEW, V17 | (1 << 16)}) {
+            Path target = jar(versioned(version, CALLBACK, INTERFACE));
+            var failure = assertThrows(JakartaBridge.LinkageFailure.class,
+                    () -> new JakartaBridge().migrate(legacy, out, List.of(target)));
+            assertTrue(failure.missing().stream().anyMatch(message ->
+                    message.contains(CALLBACK + " (61." + (version >>> 16) + ", verification Java ")));
+            assertFalse(Files.exists(out));
+        }
+        Path preview = jar(versioned(V17 | V_PREVIEW, CLIENT, ACC_PUBLIC, OLD));
+        var failure = assertThrows(JakartaBridge.LinkageFailure.class, () -> new JakartaBridge().migrate(
+                preview, out, List.of(jar(type(CALLBACK, INTERFACE, OBJECT)))));
+        assertTrue(failure.missing().stream().anyMatch(m -> m.contains("Preview bytecode not supported: " + CLIENT)));
+        assertFalse(Files.exists(out));
+    }
+
     @Test void addedCallbackBlocksMigrationEvenWithoutInvocation() throws Exception {
         Path api = jar(callback(type(CALLBACK, INTERFACE, OBJECT), REQUIRED));
         Path input = jar(type(CLIENT, ACC_PUBLIC, OBJECT, OLD));

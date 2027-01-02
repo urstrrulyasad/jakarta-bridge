@@ -92,3 +92,19 @@ Java 21. This does not change the rule for the library being transformed:
 multi-release migration inputs are still blocked. The verifier does not follow
 manifest Class-Path entries or load application classes. Supply the target
 classpath explicitly. A successful check is not a publisher trust decision.
+
+## Class file compatibility
+
+Use **verify** or **migrate** on the actual deployment Java version.
+An application compiled for Java 17 can still depend on a target API built
+for Java 21. Conversely, a Java 21 implementation can use an older API.
+In both cases Java 17 may fail at class loading even if all methods match.
+
+Verification checks each migrated class and each dependency class it reads
+against the [JVM class file version rules](https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html#jvms-4.1).
+For instance, a finding containing "65.0, verification Java 17" means the
+selected class requires a newer JVM. Choose a compatible artifact or recompile
+the affected source for the target release. Preview classes are refused even
+when the verifier was started with preview features enabled. The tool does not
+rewrite version headers, examine every unused class in a dependency, check all
+Java SE API availability, or guarantee future runtime compatibility.

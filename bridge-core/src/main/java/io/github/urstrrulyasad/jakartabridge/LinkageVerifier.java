@@ -52,6 +52,7 @@ public final class LinkageVerifier {
             }
             if (!entry.name().endsWith(".class")) continue;
             try {
+                requireRuntimeVersion(entry.data(), entry.name().substring(0, entry.name().length() - 6));
                 ClassReader reader = new ClassReader(entry.data());
                 String caller = reader.getClassName();
                 // A non-null delegate ensures ASM visits nested annotations and record components.
@@ -116,6 +117,8 @@ public final class LinkageVerifier {
                         return super.mapValue(v);
                     }
                 }), 0);
+            } catch (UnsupportedBytecode e) {
+                missing.add(e.getMessage());
             } catch (RuntimeException e) { throw new IOException("Invalid class: " + entry.name(), e); }
         }
         try (Index index = new Index(migrated, classpath)) {
@@ -131,10 +134,34 @@ public final class LinkageVerifier {
             for (Member member : members) checkMember(index, member, missing);
             for (Provider provider : providers) checkProvider(index, provider, missing);
             checkCallbacks(index, supertypes, providers, children, missing);
+        } catch (UnsupportedBytecode e) {
+            // An incompatible dependency cannot reliably supply members or callbacks.
+            missing.add(e.getMessage());
         }
         if (!preflight.sha256().equals(JakartaBridge.sha256(migrated)))
             throw new IOException("Input changed during linkage verification");
         return new Findings(missing);
+    }
+
+    private static final class UnsupportedBytecode extends IOException {
+        UnsupportedBytecode(String message) { super(message); }
+    }
+
+    // ASM can parse newer bytecode than this VM can link. Check the actual
+    // running JVM, not the ASM release or the configured multi-release JAR view.
+    private static void requireRuntimeVersion(byte[] bytes, String name) throws IOException {
+        if (bytes.length < 8) throw new IOException("Truncated class: " + name);
+        var header = java.nio.ByteBuffer.wrap(bytes);
+        if (header.getInt() != 0xCAFEBABE) throw new IOException("Invalid class header: " + name);
+        int minor = Short.toUnsignedInt(header.getShort());
+        int major = Short.toUnsignedInt(header.getShort());
+        int feature = Runtime.version().feature();
+        if (major < 45 || major > feature + 44 || (major >= 56 && minor != 0)) {
+            String reason = major >= 56 && minor == 65535 ? "Preview bytecode not supported" :
+                    "Unsupported class file version";
+            throw new UnsupportedBytecode(reason + ": " + name + " (" + major + "." + minor
+                    + ", verification Java " + feature + ")");
+        }
     }
 
     // A container invokes callbacks that may never appear at a call site inside the JAR.
@@ -384,6 +411,7 @@ public final class LinkageVerifier {
         private Header parse(InputStream in, String name) throws IOException {
             byte[] b = in.readNBytes(Archive.MAX_ENTRY + 1);
             if (b.length > Archive.MAX_ENTRY) throw new IOException("Oversized class");
+            requireRuntimeVersion(b, name);
             try {
                 ClassReader r = new ClassReader(b);
                 if (!r.getClassName().equals(name)) throw new IOException("Classpath name mismatch: " + name);
