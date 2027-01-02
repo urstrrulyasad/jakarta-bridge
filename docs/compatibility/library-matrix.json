@@ -397,5 +397,27 @@
       "expected": "linkage_pass",
       "changedClasses": 22
     }
+  ],
+  "targetProfiles": [
+    {
+      "name": "servlet-6.0",
+      "replacement": {
+        "from": "jakarta.servlet:jakarta.servlet-api:6.1.0",
+        "to": {
+          "coordinate": "jakarta.servlet:jakarta.servlet-api:6.0.0",
+          "sha256": "c034eb1afb158987dbb53a5fea0cadf611c8dae8daadd59c44d9d5ab70129cef"
+        }
+      },
+      "cases": [
+        {
+          "coordinate": "org.springframework:spring-webmvc:5.3.39",
+          "primaryExpected": "linkage_fail",
+          "primaryMissing": [
+            "Unresolved Jakarta callback: org/springframework/web/servlet/function/DefaultServerRequest$CheckNotModifiedResponse -> jakarta/servlet/http/HttpServletResponse.sendRedirect(Ljava/lang/String;IZ)V"
+          ],
+          "expected": "linkage_pass"
+        }
+      ]
+    }
   ]
 }

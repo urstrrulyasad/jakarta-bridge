@@ -54,8 +54,9 @@ Using JDK 21, the 0.2.0 source CLI and the API versions in the manifest,
 - 1 transformed and rescanned but failed static Jakarta linkage: Spring WebMVC
   5.3.39. See descriptor support below.
 - 4 transformed, rescanned and passed static Jakarta linkage: commons-fileupload
-  1.1, commons-email 1.0, commons-chain 1.1 and Spring WebMVC 3.2.18.RELEASE. The harness requires these
-  positives to fail verification when all target APIs are omitted.
+  1.1, commons-email 1.0, commons-chain 1.1 and Spring WebMVC 3.2.18.RELEASE. The harness requires every
+  transformed row to fail verification with nonempty findings when all target APIs
+  are omitted.
 
 Commons Chain needs the Faces API. With only that API removed, verification
 still reports missing UIViewRoot, ExternalContext and FacesContext. The two
@@ -114,3 +115,33 @@ Spring WebMVC 5.3.39 still lacks the Servlet 6.1 three-argument sendRedirect
 callback on its CheckNotModifiedResponse class. The verifier refuses this
 migration; the bridge does not synthesize behavior. Struts 1.2.9 remains
 blocked before transformation.
+
+### Supplemental Servlet 6.0 comparison
+
+The primary 53-artifact corpus is unchanged and still uses Servlet 6.1.0.
+The separately reported `servlet-6.0` target profile replaces only the
+Servlet API artifact with the pinned Servlet 6.0.0 JAR, keeping all other
+target coordinates identical. Download this additional artifact listed under
+`targetProfiles` into the same Maven-layout cache before running the matrix.
+The standard command runs the primary corpus first and then the supplemental
+case. The JSON report's `profiles` array contains the actual alternate target
+coordinates and its separate library result; primary summary counts do not
+include these additional observations.
+
+| Spring WebMVC 5.3.39 target | Static linkage |
+|---|---|
+| Servlet 6.1.0, primary | Fails: missing implementation of the abstract `sendRedirect(String, int, boolean)` callback |
+| Servlet 6.0.0, supplemental | Passes; that abstract callback is absent from the API |
+
+The runner checks both archive SHA-256 values are identical, checks the
+expected primary failure including the exact unresolved callback, and checks
+the supplemental positive fails when the target APIs are omitted. Substituting
+an unrelated API, including both versions of the Servlet API, changing the
+replacement JAR bytes, or changing the primary result is not accepted as a
+successful profile check.
+
+This isolates one API-version difference; it is **not** a certified Jakarta EE
+platform dependency set or a recommendation to downgrade an application.
+Neither the CLI nor core verifier chooses an alternate API, changes callback
+semantics or ignores a missing method. An application must supply its own
+supported target classpath and perform integration, runtime and security tests.
