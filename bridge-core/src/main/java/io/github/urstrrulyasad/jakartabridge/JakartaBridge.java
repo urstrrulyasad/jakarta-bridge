@@ -207,6 +207,11 @@ public final class JakartaBridge {
                         for (Object value : attributes.values())
                             if (NamespaceRules.containsLegacy(value.toString()))
                                 blockers.add("Legacy reference in manifest");
+                    // Diagnose versioned imports without changing metadata, admissibility,
+                    // version constraints, or the requirement for explicit manual review.
+                    if (sections.stream().flatMap(a -> a.values().stream())
+                            .anyMatch(v -> NamespaceRules.containsLegacy(v.toString())))
+                        OsgiImportReview.explain(manifest.getMainAttributes().getValue("Import-Package"), blockers);
                 } catch (IOException e) { blockers.add("Malformed manifest"); }
             }
             if (upper.endsWith(".JAR") || upper.endsWith(".WAR") || upper.endsWith(".ZIP") ||

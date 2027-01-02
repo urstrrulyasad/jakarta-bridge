@@ -62,3 +62,20 @@ standard servlet include attribute names are no longer inferred to be classes.
 These are 53 **artifact-version observations**, not 53 distinct supported
 libraries. Pinned expected outcomes and changed-class counts guard against
 mistaking blocked or unchanged inputs for successes.
+
+### Versioned OSGi imports remain blocked
+
+Four observed manifest-only blockers have versioned OSGi imports: Wicket
+core/request/util 8.16.0 imports Servlet packages with `[3.1,4)`; CXF RS
+client 3.6.4 imports Common Annotations with `[1.2,2)` and JAX-RS with
+`[2.1,3)`. A namespace-only substitution leaves constraints that do not
+describe the intended Jakarta package exports. Picking newer constraints
+automatically would change the bundle contract.
+
+The scanner reports exact recognized versioned imports as additional
+manual-review diagnostics. It does not edit the manifest, drop versions or
+directives, guess equivalent package versions, or permit raw transformation of
+these archives. Unknown header syntax retains the generic manifest blocker.
+The next safe step is a separately reviewed target-specific OSGi migration plan
+that specifies package ranges using actual target-bundle exports and includes
+a resolver test against the complete application bundle graph.
