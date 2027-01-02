@@ -66,6 +66,21 @@ class DependencyInventoryTest {
         assertThrows(IllegalArgumentException.class, () -> DependencyInventory.scan(items, "typo", null, log));
     }
 
+    @Test void productionLinkageFiltersAlreadyResolvedTestArtifactsAndInput() throws Exception {
+        Path input = jar("input.jar", "notes");
+        Path provided = jar("provided.jar", "notes");
+        Path runtime = jar("runtime.jar", "notes");
+        Path test = jar("test.jar", "notes");
+        var project = new org.apache.maven.project.MavenProject();
+        project.setArtifacts(new LinkedHashSet<>(List.of(
+                dependency("provided", "provided", provided),
+                dependency("runtime", "runtime", runtime),
+                dependency("input", "compile", input),
+                dependency("test", "test", test))));
+        assertEquals(Set.of(provided, runtime),
+                Set.copyOf(ResolvedClasspath.production(project, input)));
+    }
+
     @Test void missingReactorAndUnreadableJarsAreNotClean() throws Exception {
         Path invalid = Files.writeString(dir.resolve("private.jar"), "invalid");
         var items = List.of(dependency("one","compile",dir), dependency("two","runtime",invalid),
