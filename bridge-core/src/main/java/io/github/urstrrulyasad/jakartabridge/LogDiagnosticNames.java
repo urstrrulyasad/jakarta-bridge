@@ -12,16 +12,17 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Exact quoted type references in direct Commons Logging calls, not arbitrary strings. */
+/** Exact independently referenced type names in proven diagnostic-only bytecode contexts. */
 final class LogDiagnosticNames {
     private static final Set<String> LEVELS = Set.of("trace", "debug", "info", "warn", "error", "fatal");
     private static final Pattern QUOTED = Pattern.compile("'([^']{1,512})'");
+    private static final Pattern BRACKETED = Pattern.compile("\\[([^\\[\\]]{1,512})\\]");
     private static final int MAX_MESSAGE = 1024;
 
     private LogDiagnosticNames() {}
 
     /**
-     * A quoted message token is supported only when an independent exact type
+     * A quoted or bracketed message token is supported only when an independent exact type
      * literal in the same class is already subject to the ordinary remapper
      * and linkage verifier. Other occurrences of the string still go through
      * the existing conservative checks.
@@ -33,7 +34,7 @@ final class LogDiagnosticNames {
             int item = reader.getItem(i);
             if (item > 0 && reader.readByte(item - 1) == 8
                     && reader.readConst(i, buffer) instanceof String value
-                    && value.length() <= MAX_MESSAGE && value.contains("'javax.")) {
+                    && value.length() <= MAX_MESSAGE && (value.contains("'javax.") || value.contains("[javax."))) {
                 candidate = true;
                 break;
             }
@@ -52,12 +53,18 @@ final class LogDiagnosticNames {
         boolean changed = false;
         for (var method : node.methods) for (var insn : method.instructions) {
             if (!(insn instanceof LdcInsnNode ldc) || !(ldc.cst instanceof String value)
-                    || !(insn.getNext() instanceof MethodInsnNode call)
-                    || call.getOpcode() != Opcodes.INVOKEINTERFACE || !call.itf
-                    || !call.owner.equals("org/apache/commons/logging/Log")
-                    || !call.desc.equals("(Ljava/lang/Object;)V") || !LEVELS.contains(call.name)) continue;
+                    || value.length() > MAX_MESSAGE || !NamespaceRules.containsLegacy(value)) continue;
+            boolean logging = value.contains("'javax.") && insn.getNext() instanceof MethodInsnNode call
+                    && call.getOpcode() == Opcodes.INVOKEINTERFACE && call.itf
+                    && call.owner.equals("org/apache/commons/logging/Log")
+                    && call.desc.equals("(Ljava/lang/Object;)V") && LEVELS.contains(call.name);
+            boolean throwing = !logging && value.contains("[javax.") && ExceptionDiagnosticNames.isDirectThrow(ldc);
+            if (!logging && !throwing) continue;
             Set<String> local = new HashSet<>();
-            String replacement = rewriteMessage(value, independentlyReferenced, local);
+            String replacement = rewriteMessage(value, independentlyReferenced, local,
+                    logging ? QUOTED : BRACKETED,
+                    logging ? "'" : "[", logging ? "'" : "]",
+                    logging ? "Quoted logging type name: " : "Bracketed exception type name: ");
             if (!replacement.equals(value)) {
                 ldc.cst = replacement;
                 mappings.addAll(local);
@@ -67,9 +74,10 @@ final class LogDiagnosticNames {
         return changed ? node : null;
     }
 
-    private static String rewriteMessage(String value, Set<String> independentlyReferenced, Set<String> mappings) {
+    private static String rewriteMessage(String value, Set<String> independentlyReferenced, Set<String> mappings,
+                                         Pattern pattern, String opening, String closing, String label) {
         if (value.length() > MAX_MESSAGE || !NamespaceRules.containsLegacy(value)) return value;
-        Matcher matcher = QUOTED.matcher(value);
+        Matcher matcher = pattern.matcher(value);
         StringBuilder result = new StringBuilder();
         while (matcher.find()) {
             String type = matcher.group(1);
@@ -77,8 +85,8 @@ final class LogDiagnosticNames {
             if (type.startsWith("javax.") && internal != null && independentlyReferenced.contains(internal)
                     && type.equals(internal.replace('/', '.'))) {
                 String mapped = NamespaceRules.internalName(internal).replace('/', '.');
-                matcher.appendReplacement(result, Matcher.quoteReplacement("'" + mapped + "'"));
-                mappings.add("Quoted logging type name: " + type + " -> " + mapped);
+                matcher.appendReplacement(result, Matcher.quoteReplacement(opening + mapped + closing));
+                mappings.add(label + type + " -> " + mapped);
             }
         }
         matcher.appendTail(result);

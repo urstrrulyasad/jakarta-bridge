@@ -90,6 +90,15 @@ public final class NamespaceRules {
         return value.startsWith(prefix) && MANAGED_TASK_PROPERTIES.contains(value.substring(prefix.length()));
     }
 
+    // Standard JPA query-timeout hint, retained with the Jakarta namespace in Persistence 3.1.
+    static String persistenceQueryHint(String value) {
+        return "javax.persistence.query.timeout".equals(value) ? "jakarta.persistence.query.timeout" : value;
+    }
+
+    static boolean jakartaPersistenceQueryHint(String value) {
+        return "jakarta.persistence.query.timeout".equals(value);
+    }
+
     /** Exact binary/internal names, Class.forName array names and object descriptors only. */
     static String reflectiveType(String value) {
         int dimensions = 0;

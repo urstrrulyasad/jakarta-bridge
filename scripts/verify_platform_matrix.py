@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Optional offline comparison of Jakarta EE 10 and EE 11 API sets for four Spring JARs."""
+"""Optional offline comparison of Jakarta EE 10 and EE 11 API sets for six Spring JARs."""
 import argparse
 import json
 from pathlib import Path
@@ -18,7 +18,9 @@ POM = "META-INF/maven/jakarta.platform/jakarta.jakartaee-api/pom.xml"
 CASES = ("org.springframework:spring-webmvc:5.3.39",
          "org.springframework:spring-webmvc:3.2.18.RELEASE",
          "org.springframework:spring-context:5.3.39",
-         "org.springframework:spring-context:3.2.18.RELEASE")
+         "org.springframework:spring-context:3.2.18.RELEASE",
+         "org.springframework:spring-orm:5.3.39",
+         "org.springframework:spring-orm:3.2.18.RELEASE")
 
 
 def declared_components(aggregator):
@@ -154,7 +156,7 @@ def main(argv=None):
     primary = json.loads(MANIFEST.read_text(encoding="utf-8"))
     cases = manifest["cases"]
     if [case["coordinate"] for case in cases] != list(CASES):
-        raise ValueError("Expected exactly the four pinned Spring comparison cases")
+        raise ValueError("Expected exactly the six pinned Spring comparison cases")
     profiles, aggregator = target_sets(cache, manifest)
     libraries = {entry["coordinate"]: entry for entry in primary["libraries"]}
     entries = [(libraries[coordinate], artifact(cache, libraries[coordinate])) for coordinate in CASES]
