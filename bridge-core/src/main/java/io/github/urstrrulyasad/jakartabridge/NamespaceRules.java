@@ -99,6 +99,39 @@ public final class NamespaceRules {
         return "jakarta.persistence.query.timeout".equals(value);
     }
 
+    // Default message keys shared by the 22 standard constraint annotations in
+    // Bean Validation 2.0.1.Final and Jakarta Validation 3.0.2.
+    private static final Set<String> VALIDATION_CONSTRAINTS = Set.of(
+            "AssertFalse", "AssertTrue", "DecimalMax", "DecimalMin", "Digits", "Email",
+            "Future", "FutureOrPresent", "Max", "Min", "Negative", "NegativeOrZero",
+            "NotBlank", "NotEmpty", "NotNull", "Null", "Past", "PastOrPresent",
+            "Pattern", "Positive", "PositiveOrZero", "Size");
+    private static final String LEGACY_VALIDATION = "javax.validation.constraints.";
+    private static final String JAKARTA_VALIDATION = "jakarta.validation.constraints.";
+
+    private static boolean validationKey(String key, String prefix) {
+        return key.length() > prefix.length() + 8 && key.startsWith(prefix) && key.endsWith(".message")
+                && VALIDATION_CONSTRAINTS.contains(key.substring(prefix.length(), key.length() - 8));
+    }
+
+    static String validationBundleKey(String value) {
+        return validationKey(value, LEGACY_VALIDATION)
+                ? JAKARTA_VALIDATION + value.substring(LEGACY_VALIDATION.length()) : value;
+    }
+
+    static String validationMessage(String value) {
+        if (value.length() >= 2 && value.startsWith("{") && value.endsWith("}")) {
+            String key = value.substring(1, value.length() - 1);
+            return "{" + validationBundleKey(key) + "}";
+        }
+        return value;
+    }
+
+    static boolean jakartaValidationMessage(String value) {
+        return value.length() >= 2 && value.startsWith("{") && value.endsWith("}")
+                && validationKey(value.substring(1, value.length() - 1), JAKARTA_VALIDATION);
+    }
+
     /** Exact binary/internal names, Class.forName array names and object descriptors only. */
     static String reflectiveType(String value) {
         int dimensions = 0;
