@@ -206,3 +206,73 @@ changed classes, still fails verification without target APIs, and still
 fails the primary target linkage check, including genuine missing
 Concurrency classes and unresolved Bean Validation callbacks. Thus the
 matrix's expected outcome and its summary counts remain unchanged.
+
+### Optional platform API comparison (separate from the primary corpus)
+
+The standalone [platform-matrix.json](platform-matrix.json) manifest pins two
+independently selected API sets:
+
+- EE 10: the actual Jakarta EE 10.0.0 aggregate API JAR, which contains
+  API classes.
+- EE 11: the 30 direct, non-platform compile-scope component JARs declared
+  in the published Jakarta EE 11.0.0 aggregate's embedded POM, in declaration
+  order. The EE 11 aggregate itself is a class-empty metadata JAR; it is pinned
+  and inspected, **not** passed to the linkage verifier as an API. Platform
+  meta-dependencies are not class providers. No transitive dependency
+  resolution or runtime implementation is attempted.
+
+Populate the local Maven-layout cache with these exact coordinates and the four
+existing Spring JARs from the primary manifest using your trusted artifact
+repository. Build the source candidate CLI first. With JDK 21 or 17 and
+Python 3.11+, run the optional comparison completely offline:
+
+```sh
+python3 scripts/verify_platform_matrix.py \
+  --cache ~/.m2/repository \
+  --cli bridge-cli/target/bridge-cli-0.2.0-all.jar \
+  --report platform-comparison.json
+```
+
+The runner validates all SHA-256 pins, confirms the EE 11 component list
+matches the pinned embedded POM, requires a new report destination outside
+artifact repositories, and transforms each Spring input only once. It checks
+that the migrated archive rescans successfully, fails verification with no
+target APIs, and retains the exact same SHA-256 when checked against each
+isolated target classpath. The report records the CLI digest, Java version,
+both pinned classpaths, all actual missing linkage findings, and any
+deviation from the recorded expectations. Exit code 0 means the observations
+matched the recorded comparison, **not** that every library passed.
+No API set is selected automatically during normal migration. The primary
+matrix, its default targets, expected results and counts remain unchanged.
+The comparison downloads nothing, never executes third-party classes, and
+does not publish or mutate any input artifacts.
+
+These are static API-set observations, not full Jakarta EE runtime,
+dependency-support, framework or application compatibility certification.
+A passing EE 10 comparison is not a recommendation to downgrade or deploy
+an old Spring release; genuine missing classes, methods and callbacks under
+either target remain reported, never patched or suppressed.
+
+Recorded JDK 21 comparison with these exact pins:
+
+| Original Spring artifact | EE 10 static result | EE 11 static result |
+|---|---|---|
+| WebMVC 5.3.39 | Pass (0 findings) | Fail (5 findings) |
+| WebMVC 3.2.18.RELEASE | Pass (0 findings) | Fail (3 findings) |
+| Context 5.3.39 | Fail (2 findings) | Fail (7 findings) |
+| Context 3.2.18.RELEASE | Fail (7 findings) | Fail (12 findings) |
+
+Both WebMVC builds lack the obsolete JSP VariableResolver API and references
+to JAXB types on the selected EE 11 classpath; 5.3.39 additionally lacks the
+Servlet 6.1 sendRedirect callback implementation. Both Context builds still
+lack Bean Validation method implementations on EE 10, and EE 11 also
+reports the absent ManagedBean and XML Web Services classes. Neither issue
+is repaired by changing the API set. No JAXB or XML Web Services artifacts
+are silently appended to the EE 11 module set. Your application may supply
+other explicitly selected dependencies; this comparison does not decide
+whether they are appropriate.
+
+The manifest guards the exact sorted missing-finding lists, even for the
+no-target negative controls, rather than only counts. A finding changing
+to a different error fails the regression comparison. All eight platform
+outcomes and the four output hashes were independently reproduced on JDK 21.
