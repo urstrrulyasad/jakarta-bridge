@@ -42,6 +42,27 @@ The plugin uses compile and runtime dependencies (including provided APIs)
 rather than test-only libraries. It never modifies the consumer POM.
 For Gradle, see the [included build and offline example](bridge-gradle-plugin/README.md).
 
+### Plan and recover a migration
+
+    java -jar bridge-cli/target/bridge-cli-0.1.0-all.jar plan app.jar utils.jar --json
+
+Pass an ordered list of 1–256 already-resolved JARs. The read-only plan maps
+each one-based input position to its SHA-256, classes, mappings, blockers and
+a proposed action. `MIGRATE` is a candidate for transformation, `REVIEW`
+indicates a blocker, and `NO_MAPPING` means no allowlisted migration was
+found, **not** proof of compatibility. The report also identifies duplicate
+class entries and their owning input positions. Resolve duplicates before
+using individual recommendations. Exit 1 indicates a duplicate or blocker;
+invalid inputs and inventory limit errors exit 2. No JARs are changed.
+The plan covers ordinary class entries only; it does not resolve dependencies,
+model classloader order or check for vulnerabilities. Inventory limits are
+200,000 class entries and 32 MiB of estimated class, mapping and blocker text.
+
+Record both digests from a successful migration and retain the original.
+[Recover the original](docs/rollback.md) into a new file without replacing
+the migrated output. For evidence from a local build, use the
+[verification script](docs/verification.md).
+
 ## Compatibility
 Java 17 is the target bytecode baseline. The project uses ASM 9.11.1 for class-file transformation; it has no Spring runtime dependency. The CI matrix tests Java 17 and 21 with the following Spring Boot patch releases:
 | Spring Boot | Target |

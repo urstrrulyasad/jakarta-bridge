@@ -51,4 +51,49 @@ class MainTest {
         assertEquals(0,cli("verify",out.toString(),api,"--json"));
         assertEquals(2,cli("migrate",input,"--json"));
     }
+    @Test void rollbackRequiresSavedDigestsAndNewDestination() throws Exception {
+        Path original=jar("legacy.jar","sample/Legacy",true), generated=root.resolve("jakarta.jar");
+        Path api=jar("api.jar","jakarta/servlet/ServletRequest",false), recovered=root.resolve("recovered.jar");
+        assertEquals(0,cli("migrate",original.toString(),generated.toString(),api.toString(),"--json"));
+        String report=bytes.toString();
+        String inputDigest=io.github.urstrrulyasad.jakartabridge.JakartaBridge.sha256(original);
+        String outputDigest=io.github.urstrrulyasad.jakartabridge.JakartaBridge.sha256(generated);
+        assertTrue(report.contains(inputDigest)); assertTrue(report.contains(outputDigest));
+        assertEquals(2,cli("rollback",original.toString(),generated.toString(),recovered.toString(),
+                inputDigest,"0".repeat(64),"--json"));
+        assertFalse(Files.exists(recovered));
+        assertEquals(0,cli("rollback",original.toString(),generated.toString(),recovered.toString(),
+                inputDigest,outputDigest,"--json"));
+        assertTrue(bytes.toString().contains(inputDigest));
+        assertEquals(-1, Files.mismatch(original,recovered));
+        assertEquals(2,cli("rollback",original.toString(),generated.toString(),recovered.toString(),
+                inputDigest,outputDigest));
+        assertEquals(-1, Files.mismatch(original,recovered));
+    }
+
+    @Test void planKeepsOrderFlagsDuplicateOwnersAndOmitsPaths() throws Exception {
+        var a = jar("private.jar", "sample/A", true);
+        var b = jar("other.jar", "sample/A", false);
+        assertEquals(1,cli("plan",a.toString(),b.toString(),"--json"));
+        String json = bytes.toString();
+        assertTrue(json.contains("\"needsReview\":true"));
+        assertTrue(json.contains("\"index\":1,\"action\":\"MIGRATE\""));
+        assertTrue(json.contains("\"index\":2,\"action\":\"NO_MAPPING\""));
+        assertTrue(json.contains("\"entry\":\"sample/A.class\",\"inputs\":[1, 2]"));
+        assertFalse(json.contains("private.jar"));
+        assertEquals(0,cli("plan",a.toString(),"--json"));
+        assertTrue(bytes.toString().contains("\"needsReview\":false"));
+    }
+
+    @Test void planReportsBlockedJarsAndRejectsInvalidInputs() throws Exception {
+        var api = jar("old.jar", "javax/servlet/ServletRequest", false);
+        assertEquals(1,cli("plan",api.toString(),"--json"));
+        assertTrue(bytes.toString().contains("\"action\":\"REVIEW\""));
+        assertEquals(1,cli("plan",api.toString()));
+        assertTrue(bytes.toString().contains("BLOCKED:"));
+        assertEquals(2,cli("plan",api.toString(),"missing.jar","--json"));
+        assertFalse(bytes.toString().contains("artifacts"));
+        assertThrows(IOException.class, () -> io.github.urstrrulyasad.jakartabridge.MigrationPlan
+                .inspect(java.util.Collections.nCopies(257,api)));
+    }
 }
