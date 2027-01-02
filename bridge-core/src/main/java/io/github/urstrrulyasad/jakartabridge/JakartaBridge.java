@@ -316,6 +316,13 @@ public final class JakartaBridge {
                 } catch (IllegalArgumentException unsupported) {
                     blockers.add("Unsupported JSP tag library descriptor: " + name);
                 }
+            } else if ((name.equals("ra.xml") || name.endsWith("/ra.xml")) && hasLegacyResource(data)) {
+                try {
+                    data = ConnectorDescriptor.rewrite(data, source, mappings);
+                    if (hasLegacyResource(data)) blockers.add("Unmapped resource reference: " + name);
+                } catch (IllegalArgumentException unsupported) {
+                    blockers.add("Unmapped resource reference: " + name);
+                }
             } else if (name.endsWith(".xsd") && hasLegacyResource(data)) {
                 try {
                     data = XsdDocumentation.rewrite(data, mappings);

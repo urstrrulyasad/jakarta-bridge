@@ -112,7 +112,7 @@
     {
       "coordinate": "org.springframework:spring-tx:5.3.39",
       "sha256": "defdd2e72eb88729e40bc6773c6860d3c52136c46861d27806379562ffc4b21b",
-      "expected": "blocked",
+      "expected": "linkage_fail",
       "changedClasses": 65
     },
     {

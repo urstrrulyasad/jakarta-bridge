@@ -48,12 +48,12 @@ application-level validation for production.
 Using JDK 21, the 0.2.0 source CLI and the API versions in the manifest,
 53 artifact versions were inspected:
 
-- 39 blocked before transformation (for example, unsupported archive
+- 38 blocked before transformation (for example, unsupported archive
   layouts, legacy manifest/resource references, or ambiguous strings).
 - 5 contained no selected legacy namespace mappings.
-- 4 transformed and rescanned but failed static Jakarta linkage: Spring WebMVC
-  5.3.39, Spring Context 5.3.39 / 3.2.18.RELEASE and Spring ORM
-  3.2.18.RELEASE. See descriptor and diagnostic support below.
+- 5 transformed and rescanned but failed static Jakarta linkage: Spring WebMVC
+  5.3.39, Spring Context 5.3.39 / 3.2.18.RELEASE, Spring ORM
+  3.2.18.RELEASE and Spring TX 5.3.39. See descriptor and diagnostic support below.
 - 5 transformed, rescanned and passed static Jakarta linkage: commons-fileupload
   1.1, commons-email 1.0, commons-chain 1.1, Spring WebMVC 3.2.18.RELEASE
   and Spring ORM 5.3.39. The harness requires every
@@ -222,7 +222,7 @@ independently selected API sets:
   meta-dependencies are not class providers. No transitive dependency
   resolution or runtime implementation is attempted.
 
-Populate the local Maven-layout cache with these exact coordinates and the six
+Populate the local Maven-layout cache with these exact coordinates and the seven
 existing Spring JARs from the primary manifest using your trusted artifact
 repository. Build the source candidate CLI first. With JDK 21 or 17 and
 Python 3.11+, run the optional comparison completely offline:
@@ -264,6 +264,7 @@ Recorded JDK 21 comparison with these exact pins:
 | Context 3.2.18.RELEASE | Fail (7 findings) | Fail (12 findings) |
 | ORM 5.3.39 | Pass (0 findings) | Fail (4 findings) |
 | ORM 3.2.18.RELEASE | Fail (4 findings) | Fail (8 findings) |
+| TX 5.3.39 | Pass (0 findings) | Pass (0 findings) |
 
 Both WebMVC builds lack the obsolete JSP VariableResolver API and references
 to JAXB types on the selected EE 11 classpath; 5.3.39 additionally lacks the
@@ -281,6 +282,8 @@ to a different error fails the regression comparison. All eight platform
 outcomes and the four original output hashes were independently reproduced on JDK 21;
 the four additional ORM platform outcomes, their negative controls and both
 output hashes were then measured on JDK 21 and pinned under the same rules.
+The two additional TX 5.3.39 platform results and its missing-target control
+were subsequently measured with the same pinned API sets and are now included.
 
 ### Bracketed exception diagnostic names and query timeout
 
@@ -313,3 +316,39 @@ ORM 3.2.18.RELEASE fails on four genuine PersistenceUnitInfo callbacks with
 those API sets. Under EE 11 the newer PersistenceUnitInfo qualifier/scope
 callbacks create four additional findings for each artifact. Both negative
 controls still fail; no target API or callback is fabricated or suppressed.
+
+### Minimal Connector resource-adapter descriptors
+
+The source bridge also supports the exact namespace-qualified Connector 1.5
+header and a narrow common descriptor shape consisting of vendor, EIS type,
+adapter version, local concrete resource-adapter class and String configuration
+properties with corresponding local public setters. The original adapter
+must directly implement ResourceAdapter and expose a public no-argument
+constructor. Only the root namespace, schema location and version change to
+[Jakarta Connectors 2.0](https://jakarta.ee/xml/ns/jakartaee/connector_2_0.xsd).
+The target root explicitly sets `metadata-complete="true"`: the official
+Connector 2.0 schema requires pre-1.6 resource-adapter descriptors to be treated
+as metadata-complete, so the version change must preserve this behavior.
+The body is retained byte-for-byte. DTDs, foreign namespaces, additional
+elements or attributes, outbound/inbound/security declarations, missing
+classes/setters and unsupported legacy references remain blocked. The secure
+XML parser never fetches external resources.
+
+The bracketed exception diagnostic rule also accepts an independently
+remapped CHECKCAST or INSTANCEOF instruction as proof of the exact referenced
+type, only for the already proven fresh-builder/terminal-standard-exception
+pattern. This allows the direct TransactionManager diagnostic in the two
+real Spring TX JARs to be mapped, while the ordinary type and member checks
+remain active. Custom TransactionSystemException usage in Spring TX
+3.2.18.RELEASE remains blocked. Both Spring Web versions' custom exception
+diagnostics remain blocked.
+
+Spring TX 5.3.39 now transforms and rescans (65 changed classes). Its actual
+transformed `ra.xml` validates against the official Connector 2.0 XSD and
+local schema dependencies, with no network resolution and unchanged body.
+The same migrated JAR fails the primary linkage check (51 findings for
+missing EJB and Connector API classes/interfaces) and passes zero-finding
+static linkage with both pinned EE 10 and EE 11 API sets. The
+missing-target negative control fails. No primary target dependency is
+changed, no genuine linkage check is suppressed, and no runtime behavior
+or application support is certified.

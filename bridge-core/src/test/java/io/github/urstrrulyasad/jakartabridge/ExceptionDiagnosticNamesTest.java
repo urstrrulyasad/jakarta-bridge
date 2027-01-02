@@ -30,7 +30,7 @@ class ExceptionDiagnosticNamesTest {
     private static final String EXCEPTION = "java/lang/IllegalStateException";
     private static final String STRING_APPEND = "(Ljava/lang/String;)Ljava/lang/StringBuilder;";
 
-    private enum Variant { NORMAL, NO_EVIDENCE, STORED_BUILDER, LABEL, JUMP, EXTRA_CALL,
+    private enum Variant { NORMAL, CAST_EVIDENCE, INSTANCEOF_EVIDENCE, NO_EVIDENCE, STORED_BUILDER, LABEL, JUMP, EXTRA_CALL,
         NON_TERMINAL, NON_THROW, OTHER_USE, CUSTOM_EXCEPTION, OTHER_CONSUMER }
 
     private byte[] fixture(String message, Variant variant) {
@@ -39,7 +39,12 @@ class ExceptionDiagnosticNamesTest {
         var method = writer.visitMethod(ACC_PUBLIC | ACC_STATIC, "report",
                 "(Ljava/lang/Object;Ljava/lang/Throwable;)V", null, null);
         method.visitCode();
-        if (variant != Variant.NO_EVIDENCE) {
+        if (variant == Variant.CAST_EVIDENCE || variant == Variant.INSTANCEOF_EVIDENCE) {
+            method.visitVarInsn(ALOAD, 0);
+            method.visitTypeInsn(variant == Variant.CAST_EVIDENCE ? CHECKCAST : INSTANCEOF,
+                    LEGACY.replace('.', '/'));
+            method.visitInsn(POP);
+        } else if (variant != Variant.NO_EVIDENCE) {
             method.visitLdcInsn(Type.getObjectType(LEGACY.replace('.', '/')));
             method.visitInsn(POP);
         }
@@ -149,10 +154,26 @@ class ExceptionDiagnosticNamesTest {
                 TARGET.replace('.', '/') + ".class", target.toByteArray())))).passed());
     }
 
+    @Test void directTypeInstructionsProvideIndependentExceptionEvidenceButRemainLinkageChecked() throws Exception {
+        for (Variant variant : List.of(Variant.CAST_EVIDENCE, Variant.INSTANCEOF_EVIDENCE)) {
+            Path input = candidate(MESSAGE, variant);
+            var bridge = new JakartaBridge();
+            var scan = bridge.scan(input);
+            assertTrue(scan.eligible(), scan.blockers().toString());
+            assertTrue(scan.mappings().contains("Bracketed exception type name: " + LEGACY + " -> " + TARGET));
+            Path output = directory.resolve(variant.name() + ".jar");
+            bridge.transform(input, output);
+            assertTrue(bridge.scan(output).mappings().isEmpty());
+            assertTrue(new LinkageVerifier().verify(output, List.of()).missing().contains(
+                    "Missing Jakarta class: " + TARGET.replace('.', '/')));
+        }
+    }
+
     @Test void escapedOrAmbiguousDiagnosticStringsAreNeverApproved() throws Exception {
         var bridge = new JakartaBridge();
         for (Variant variant : Variant.values()) {
-            if (variant == Variant.NORMAL) continue;
+            if (variant == Variant.NORMAL || variant == Variant.CAST_EVIDENCE
+                    || variant == Variant.INSTANCEOF_EVIDENCE) continue;
             Path input = candidate(MESSAGE, variant);
             assertFalse(bridge.scan(input).eligible(), variant.name());
             Path output = directory.resolve(variant.name() + ".jar");
