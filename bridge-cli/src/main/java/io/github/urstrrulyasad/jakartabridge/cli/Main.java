@@ -109,6 +109,14 @@ public final class Main {
                     print(out, "migrate", result.report(), result.outputSha256(), json);
                     yield 0;
                 }
+                case "migrate-target-members" -> {
+                    if (n < 5 || (!args[3].equals("17") && !args[3].equals("21"))) yield usage(err);
+                    int targetJava = Integer.parseInt(args[3]);
+                    var cp = Arrays.stream(args, 4, n).map(Path::of).toList();
+                    var migration = bridge.migrateTargetMembers(input, Path.of(args[2]), cp, targetJava);
+                    printMembers(out, migration.findings(), migration, targetJava, json);
+                    yield migration.findings().passed() ? 0 : 1;
+                }
                 case "migrate-members" -> {
                     if (n < 4) yield usage(err);
                     var cp = Arrays.stream(args, 3, n).map(Path::of).toList();
@@ -199,7 +207,7 @@ public final class Main {
     }
 
     private static int usage(PrintStream err) {
-        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | pom-review INPUT.jar | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | migrate-members INPUT.jar NEW.jar COMPANION.jar [MORE.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | verify-members OUTPUT.jar COMPANION.jar [MORE.jar ...] | verify-target-members OUTPUT.jar 17|21 COMPANION.jar [MORE.jar ...] | closure INPUT.jar [COMPANION.jar ...] | closure-factories INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
+        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | pom-review INPUT.jar | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | migrate-members INPUT.jar NEW.jar COMPANION.jar [MORE.jar ...] | migrate-target-members INPUT.jar NEW.jar 17|21 COMPANION.jar [MORE.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | verify-members OUTPUT.jar COMPANION.jar [MORE.jar ...] | verify-target-members OUTPUT.jar 17|21 COMPANION.jar [MORE.jar ...] | closure INPUT.jar [COMPANION.jar ...] | closure-factories INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
         return 2;
     }
 
@@ -325,7 +333,9 @@ public final class Main {
     private static void printMembers(PrintStream out, LinkageVerifier.SelectedFindings result,
                                      JakartaBridge.MemberMigration migration, int targetJava, boolean json) {
         if (json) {
-            String command = targetJava != 0 ? "verify-target-members" : migration == null ? "verify-members" : "migrate-members";
+            String command = migration == null
+                    ? (targetJava != 0 ? "verify-target-members" : "verify-members")
+                    : (targetJava != 0 ? "migrate-target-members" : "migrate-members");
             String receipt = migration == null ? "" :
                     ",\"inputSha256\":" + quote(migration.report().sha256())
                     + ",\"classpathSha256\":" + array(migration.classpathSha256())

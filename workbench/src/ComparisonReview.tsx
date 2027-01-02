@@ -125,7 +125,7 @@ export function MemberReview() {
   const {result,busy,error,clear,read}=useLocalPreview(parseMemberReceipt);
   return <details className="panel member-review">
     <summary>Review selected companion members</summary>
-    <p>Choose JSON from <code>verify-members … --json</code> , <code>verify-target-members … --json</code> or <code>migrate-members … --json</code> (v1, up to 2 MiB).
+    <p>Choose JSON from <code>verify-members … --json</code>, <code>verify-target-members … --json</code>, <code>migrate-members … --json</code> or <code>migrate-target-members … --json</code> (v1, up to 2 MiB).
       Local preview only. Nothing is uploaded, saved or reverified.</p>
     <input type="file" aria-label="Choose companion member JSON" disabled={busy} accept=".json,application/json"
       onChange={event=>{

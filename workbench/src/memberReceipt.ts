@@ -21,10 +21,13 @@ export function parseMemberReceipt(bytes:ArrayBuffer) {
   const data:unknown=JSON.parse(text);
   check(data && typeof data==='object' && !Array.isArray(data));
   const command=(data as Record<string,unknown>).command;
-  const migration=command==='migrate-members', targeted=command==='verify-target-members';
+  const targetMigration=command==='migrate-target-members';
+  const migration=command==='migrate-members' || targetMigration;
+  const targeted=command==='verify-target-members' || targetMigration;
   const hasOutput=Object.hasOwn(data,'outputSha256');
   fields(data,'schemaVersion command selectedMemberCheckPassed selectedReferences unselectedReferences scope missing'
-    +(migration?' inputSha256 classpathSha256'+(hasOutput?' outputSha256':''):targeted?' targetJava':''));
+    +(migration?' inputSha256 classpathSha256'+(hasOutput?' outputSha256':''):'')
+    +(targeted?' targetJava':''));
   check(data.schemaVersion===1 && (migration || targeted || data.command==='verify-members') && data.scope===scope);
   if(targeted) check(data.targetJava===17 || data.targetJava===21);
   const selected=data.selectedReferences, outside=data.unselectedReferences;

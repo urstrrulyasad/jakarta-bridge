@@ -115,4 +115,23 @@ class MainTest {
         assertFalse(report.contains(input));
         assertFalse(Files.exists(output));
     }
+
+    @Test void migrateTargetMembersReportsRuntimeAndRefusesUnknownScope() throws Exception {
+        int version=Runtime.version().feature();
+        if(version!=17 && version!=21) return;
+        String input=jar("input.jar","sample/Legacy",true).toString();
+        String api=jar("api.jar","jakarta/servlet/ServletRequest",false).toString();
+        Path output=root.resolve("never.jar");
+        assertEquals(2,cli("migrate-target-members",input,output.toString(),"16",api,"--json"));
+        assertEquals(2,cli("migrate-target-members",input,output.toString(),version==17?"21":"17",api,"--json"));
+        assertEquals(2,cli("migrate-target-members",input,output.toString(),String.valueOf(version),"--json"));
+        assertEquals(1,cli("migrate-target-members",input,output.toString(),String.valueOf(version),api,"--json"));
+        assertTrue(bytes.toString().contains("\"command\":\"migrate-target-members\""));
+        assertTrue(bytes.toString().contains("\"targetJava\":"+version));
+        assertTrue(bytes.toString().contains("\"selectedMemberCheckPassed\":false"));
+        assertTrue(bytes.toString().contains("\"classpathSha256\":["));
+        assertFalse(bytes.toString().contains("outputSha256"));
+        assertFalse(bytes.toString().contains(input));
+        assertFalse(Files.exists(output));
+    }
 }

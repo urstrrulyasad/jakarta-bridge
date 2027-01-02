@@ -87,3 +87,27 @@ deployment, resolve modules, or prove signature authenticity or full linkage.
 Normal `verify-members` and `migrate-members` still refuse multi-release
 companions. The input consumer itself must satisfy ordinary scan/layout checks;
 nothing is rewritten or published by this command.
+
+### Gate migration on the effective companion classpath
+
+For the same explicit runtime view with a **flat, transform-eligible**
+consumer, use the separate opt-in gate:
+
+```sh
+/path/to/jdk-21/bin/java -jar bridge-cli-0.2.0-all.jar migrate-target-members legacy.jar new.jar 21 companion.jar jakarta-api.jar --json
+```
+
+The input and all companions are copied to bounded staging, their digests
+pinned, and a transformed candidate checked with the explicit runtime
+member verifier. Original and staged bytes are checked again before an atomic
+create-if-absent publication. A rejected or unknown check (exit 1) or an
+operational/transform failure (exit 2) never authorizes publication; the
+existing destination is never overwritten. Completed check receipts use the
+`migrate-members` schema with the new command and numeric `targetJava`.
+Only a passing publication (exit 0) includes `outputSha256`.
+
+The same filesystem requirements, archive limits, non-symlink input rule,
+selected companion scope and runtime restrictions apply. Do not supply
+a multi-release consumer or assume a passing static result proves runtime
+compatibility. Neither companions nor input are rewritten. The non-explicit
+`migrate-members` command retains its flat-only companion restriction.
