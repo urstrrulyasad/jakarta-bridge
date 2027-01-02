@@ -109,6 +109,13 @@ public final class Main {
                     print(out, "migrate", result.report(), result.outputSha256(), json);
                     yield 0;
                 }
+                case "migrate-members" -> {
+                    if (n < 4) yield usage(err);
+                    var cp = Arrays.stream(args, 3, n).map(Path::of).toList();
+                    var migration = bridge.migrateMembers(input, Path.of(args[2]), cp);
+                    printMembers(out, migration.findings(), migration, json);
+                    yield migration.findings().passed() ? 0 : 1;
+                }
                 case "rollback" -> {
                     if (n != 6) yield usage(err);
                     var result = bridge.rollback(input, Path.of(args[2]), Path.of(args[3]), args[4], args[5]);
@@ -148,19 +155,7 @@ public final class Main {
                     if (n < 3) yield usage(err);
                     var cp = Arrays.stream(args, 2, n).map(Path::of).toList();
                     var result = new LinkageVerifier().verifySelectedMembers(input, cp);
-                    if (json) out.println("{\"schemaVersion\":1,\"command\":\"verify-members\",\"selectedMemberCheckPassed\":"
-                            + result.passed() + ",\"selectedReferences\":" + result.selectedReferences()
-                            + ",\"unselectedReferences\":" + result.unselectedReferences()
-                            + ",\"scope\":\"direct public declarations on explicitly supplied non-platform, non-Jakarta owners\",\"missing\":"
-                            + array(result.missing()) + "}");
-                    else {
-                        result.missing().forEach(m -> out.println(safe(m)));
-                        out.printf("Selected distinct member references: %d; outside supplied companion scope: %d%n",
-                                result.selectedReferences(), result.unselectedReferences());
-                        out.println(result.passed() ? "Jakarta and selected companion direct declaration checks passed."
-                                : "Jakarta or selected companion direct declaration checks failed or are unknown.");
-                        out.println("Not full JVM linkage or behavioral verification.");
-                    }
+                    printMembers(out, result, null, json);
                     yield result.passed() ? 0 : 1;
                 }
                 case "verify" -> {
@@ -196,7 +191,7 @@ public final class Main {
     }
 
     private static int usage(PrintStream err) {
-        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | pom-review INPUT.jar | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | verify-members OUTPUT.jar COMPANION.jar [MORE.jar ...] | closure INPUT.jar [COMPANION.jar ...] | closure-factories INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
+        err.println("Usage: mr-inventory INPUT.jar 17|21 | bundle APP.jar | plan INPUT.jar [MORE.jar ...] | pom-review INPUT.jar | scan INPUT.jar | transform INPUT.jar OUTPUT.jar | migrate INPUT.jar OUTPUT.jar [TARGET-API.jar ...] | migrate-members INPUT.jar NEW.jar COMPANION.jar [MORE.jar ...] | rollback ORIGINAL.jar MIGRATED.jar NEW.jar INPUT_SHA256 OUTPUT_SHA256 | verify OUTPUT.jar [TARGET-API.jar ...] | verify-members OUTPUT.jar COMPANION.jar [MORE.jar ...] | closure INPUT.jar [COMPANION.jar ...] | closure-factories INPUT.jar [COMPANION.jar ...] | compare-targets OUTPUT.jar --left API.jar [MORE.jar ...] --right API.jar [MORE.jar ...] (append --json for structured output)");
         return 2;
     }
 
@@ -317,6 +312,35 @@ public final class Main {
         for (int i = 0; i < target.classpathSha256().size(); i++)
             out.println("  SHA-256 #" + (i + 1) + ": " + target.classpathSha256().get(i));
         target.findings().missing().forEach(finding -> out.println("  " + safe(finding)));
+    }
+
+    private static void printMembers(PrintStream out, LinkageVerifier.SelectedFindings result,
+                                     JakartaBridge.MemberMigration migration, boolean json) {
+        if (json) {
+            String command = migration == null ? "verify-members" : "migrate-members";
+            String receipt = migration == null ? "" :
+                    ",\"inputSha256\":" + quote(migration.report().sha256())
+                    + ",\"classpathSha256\":" + array(migration.classpathSha256())
+                    + (migration.outputSha256() == null ? "" : ",\"outputSha256\":" + quote(migration.outputSha256()));
+            out.println("{\"schemaVersion\":1,\"command\":" + quote(command) + receipt
+                    + ",\"selectedMemberCheckPassed\":" + result.passed()
+                    + ",\"selectedReferences\":" + result.selectedReferences()
+                    + ",\"unselectedReferences\":" + result.unselectedReferences()
+                    + ",\"scope\":\"direct public declarations on explicitly supplied non-platform, non-Jakarta owners\",\"missing\":"
+                    + array(result.missing()) + "}");
+            return;
+        }
+        if (migration != null) {
+            out.println("Input SHA-256: " + migration.report().sha256());
+            migration.classpathSha256().forEach(digest -> out.println("Classpath SHA-256: " + digest));
+            out.println(migration.outputSha256() == null ? "No output published." : "Output SHA-256: " + migration.outputSha256());
+        }
+        result.missing().forEach(m -> out.println(safe(m)));
+        out.printf("Selected distinct member references: %d; outside supplied companion scope: %d%n",
+                result.selectedReferences(), result.unselectedReferences());
+        out.println(result.passed() ? "Jakarta and selected companion direct declaration checks passed."
+                : "Jakarta or selected companion direct declaration checks failed or are unknown.");
+        out.println("Not full JVM linkage or behavioral verification.");
     }
 
     private static void print(PrintStream out, String command, JakartaBridge.Report r, String digest, boolean json) {

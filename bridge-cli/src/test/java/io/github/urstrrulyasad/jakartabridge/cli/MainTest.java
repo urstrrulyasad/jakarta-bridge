@@ -100,4 +100,19 @@ class MainTest {
         assertThrows(IOException.class, () -> io.github.urstrrulyasad.jakartabridge.MigrationPlan
                 .inspect(java.util.Collections.nCopies(257,api)));
     }
+
+    @Test void migrateMembersRequiresCompanionEvidenceEvenWithValidJakartaApi() throws Exception {
+        String input=jar("input.jar","sample/Legacy",true).toString();
+        String api=jar("api.jar","jakarta/servlet/ServletRequest",false).toString();
+        Path output=root.resolve("never.jar");
+        assertEquals(2,cli("migrate-members",input,output.toString(),"--json"));
+        assertEquals(1,cli("migrate-members",input,output.toString(),api,"--json"));
+        String report=bytes.toString();
+        assertTrue(report.contains("\"command\":\"migrate-members\""));
+        assertTrue(report.contains("\"selectedMemberCheckPassed\":false"));
+        assertTrue(report.contains("\"selectedReferences\":0"));
+        assertFalse(report.contains("outputSha256"));
+        assertFalse(report.contains(input));
+        assertFalse(Files.exists(output));
+    }
 }

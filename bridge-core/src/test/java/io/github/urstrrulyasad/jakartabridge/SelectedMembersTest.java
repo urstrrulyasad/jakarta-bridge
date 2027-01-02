@@ -108,4 +108,49 @@ class SelectedMembersTest {
         assertEquals(0,noScope.selectedReferences());
         assertEquals(2,noScope.unselectedReferences());
     }
+
+    @Test void selectedMigrationPublishesOnlyForVerifiedTargets() throws Exception {
+        Path input=client(), output=dir.resolve("output.jar");
+        Path good=companion(ACC_PUBLIC|ACC_STATIC,true,true,"java/lang/Object");
+        Path wrong=companion(ACC_PUBLIC|ACC_STATIC,false,true,"java/lang/Object");
+        var bridge=new JakartaBridge();
+        var refused=bridge.migrateMembers(input,output,List.of(wrong));
+        assertFalse(refused.findings().passed());
+        assertNull(refused.outputSha256());
+        assertFalse(Files.exists(output));
+        assertThrows(IOException.class,()->bridge.migrateMembers(input,output,List.of(good,good)));
+        assertThrows(IOException.class,()->bridge.migrateMembers(input,output,List.of(input)));
+        assertThrows(IOException.class,()->bridge.migrateMembers(input,output,List.of()));
+        assertFalse(Files.exists(output));
+        var accepted=bridge.migrateMembers(input,output,List.of(good));
+        assertTrue(accepted.findings().passed());
+        assertEquals(2,accepted.findings().selectedReferences());
+        assertEquals(List.of(JakartaBridge.sha256(good)),accepted.classpathSha256());
+        assertEquals(JakartaBridge.sha256(input),accepted.report().sha256());
+        assertEquals(JakartaBridge.sha256(output),accepted.outputSha256());
+        assertThrows(IOException.class,()->bridge.migrateMembers(input,output,List.of(good)));
+        assertEquals(JakartaBridge.sha256(output),accepted.outputSha256());
+        try (var entries=Files.list(dir)) {
+            assertEquals(4,entries.count());
+        }
+    }
+
+    @Test void snapshotDetectsReplacedSourceAndCompanionAndCleansCopies() throws Exception {
+        Path input=client(), good=companion(ACC_PUBLIC|ACC_STATIC,true,true,"java/lang/Object");
+        for (Path changed:List.of(input,good)) {
+            byte[] original=Files.readAllBytes(changed);
+            try (var files=new MigrationSnapshots(dir)) {
+                Path copy=files.capture(input), helper=files.capture(good);
+                files.requireUnchanged();
+                Files.write(changed,new byte[original.length]);
+                assertArrayEquals(original,Files.readAllBytes(changed.equals(input)?copy:helper));
+                assertThrows(IOException.class,files::requireUnchanged);
+            } finally {
+                Files.write(changed,original);
+            }
+        }
+        try (var entries=Files.list(dir)) {
+            assertEquals(2,entries.count());
+        }
+    }
 }

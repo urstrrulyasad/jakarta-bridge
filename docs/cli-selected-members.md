@@ -39,3 +39,31 @@ as are platform owners, dynamic dispatch, inherited members, module access,
 and reflective or semantic behavior. Use structural closure separately for
 absent companion classes and run application integration tests, including
 the exact reviewed classpath and dependency versions, before deployment.
+
+## Gate a migration before creating the output
+
+Instead of publishing an ordinary migration and checking it afterwards, use:
+
+```sh
+java -jar bridge-cli-0.2.0-all.jar migrate-members legacy.jar new.jar companion.jar jakarta-api.jar --json
+```
+
+This opt-in command transforms a private copy and runs both checks above on
+the candidate. It never changes the input or companion JARs. Exit 0 publishes
+a new file. Exit 1 refuses publication for failed or unknown checks (including
+zero matching references). Exit 2 indicates bad arguments, blocked transformation
+or an operational error. An existing destination is never replaced. Ordinary
+`migrate` and `verify-members` are unchanged.
+
+The completed check reports the input SHA-256, ordered `classpathSha256` values
+and reference counts. Only a successful publication includes `outputSha256`.
+Retain the report and verify the exact dependency bytes again before deployment.
+The same scope restrictions as `verify-members` apply: absent owners are not
+checked and passing does not demonstrate application compatibility.
+
+Use stable regular files (not symbolic links) and a trusted output directory
+supporting hard links. Supply 1–256 distinct classpath JARs, at most 128 MiB
+each and 256 MiB combined; do not include the input itself. Copies are staged
+under the output parent, rechecked against the originals before publication
+and cleaned up afterwards. Allow space for these copies and the transformed
+JAR. This is not a lock on external writers or a guarantee against later changes.
