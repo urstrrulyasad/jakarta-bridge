@@ -52,7 +52,7 @@ erase it. The script writes:
   counted Surefire report.
 
 Return code **0** means Maven completed `clean verify` successfully **and** the
-fresh, parsed Surefire reports from `bridge-core`, `bridge-cli` and
+fresh, parsed Surefire reports from `bridge-core`, `bridge-cli`, `bridge-maven-plugin` and
 `bridge-integration-tests` contained executed tests on the expected JVM, with
 zero test failures, errors, and skips. The integration test classpath must contain exactly one Spring Boot and autoconfigure artifact each with the selected release version. Return code **1** records a failed or
 interrupted run (including a JVM mismatch, missing/stale reports, inconsistent
@@ -69,5 +69,32 @@ Neither the script nor the fixture sends results anywhere.
 Exercise report-gate behavior independently without dependencies:
 
 ```sh
-python3 -m unittest discover -s scripts -p test_verify_baseline.py
+python3 -B -m unittest discover -s scripts
 ```
+
+## Offline Maven candidate preflight
+
+**0.1.0 belongs to the published preview.** Never replace those artifacts.
+A maintainer must first choose an unused stable numeric version newer than
+0.1.0, update the reactor and commit the changes. An ordinary developer
+baseline may still pass on 0.1.0; candidate preflight deliberately cannot.
+
+After the full compatibility matrix, run one final baseline in a clean Git
+checkout using the default Spring Boot version. Use a fresh evidence directory
+and a populated Maven cache. Replace VERSION with the intended version:
+
+```sh
+python3 -B scripts/verify_baseline.py --jdk 17 --offline --output ../jb-final
+python3 -B scripts/release_preflight.py --version VERSION --evidence ../jb-final
+```
+
+Run preflight **before another build overwrites target directories**. A successful
+baseline records fresh core, CLI, CLI-all and Maven plugin JAR digests in
+result.json and SHA256SUMS (paths relative to the checkout). Preflight compares
+the clean commit, reactor coordinates, log, live Surefire reports, embedded
+Maven coordinates and both checksum records. Exit 1 blocks staging. Rebuild
+instead of editing evidence. No JAR is executed by preflight.
+
+This is a consistency check for trusted local builds, not an authenticated
+attestation. It does not check registry availability, the entire JDK/Spring
+matrix, Gradle, signatures or production readiness, and publishes nothing.

@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = ("bridge-core", "bridge-cli", "bridge-integration-tests")
+MODULES = ("bridge-core", "bridge-cli", "bridge-maven-plugin", "bridge-integration-tests")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
@@ -29,6 +29,23 @@ def digest(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             value.update(chunk)
     return value.hexdigest()
+
+
+def artifact_hashes(root, version, started_ns):
+    if not version or not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]*", version):
+        raise ValueError("Expected literal project version in pom.xml")
+    hashes = {}
+    for module, suffix in (("bridge-core", ""), ("bridge-cli", ""),
+                           ("bridge-cli", "-all"), ("bridge-maven-plugin", "")):
+        path = root / module / "target" / f"{module}-{version}{suffix}.jar"
+        if not path.is_file() or path.is_symlink() or path.stat().st_mtime_ns < started_ns:
+            raise ValueError(f"Missing or stale build artifact: {path}")
+        hashes[path.relative_to(root).as_posix()] = digest(path)
+    return hashes
+
+
+def manifest(hashes):
+    return "".join(f"{hashes[path]}  {path}\n" for path in sorted(hashes))
 
 
 def java_major(version):
@@ -203,6 +220,10 @@ def main(argv=None):
         if metadata["exit_code"] != 0:
             metadata["problems"].append("Maven clean verify failed")
         if not metadata["problems"]:
+            version = pom.findtext("./{*}version")
+            hashes = artifact_hashes(ROOT, version, build_started_ns)
+            metadata.update(project_version=version, artifacts=hashes, build_started_ns=build_started_ns)
+            (output / "SHA256SUMS").write_text(manifest(hashes), encoding="utf-8")
             metadata["status"] = "PASSED"
     except (OSError, ValueError, subprocess.SubprocessError, ET.ParseError) as error:
         metadata["problems"].append(str(error))
