@@ -48,10 +48,10 @@ application-level validation for production.
 Using the 0.2.0 source CLI on JDK 17 and the API versions in the manifest,
 53 artifact versions were inspected:
 
-- 37 blocked before transformation (for example, unsupported archive
+- 36 blocked before transformation (for example, unsupported archive
   layouts, legacy manifest/resource references, or ambiguous strings).
 - 5 contained no selected legacy namespace mappings.
-- 6 transformed and rescanned but failed static Jakarta linkage: ActiveMQ Broker
+- 7 transformed and rescanned but failed static Jakarta linkage: Struts 1.2.9, ActiveMQ Broker
   5.18.6, Spring WebMVC
   5.3.39, Spring Context 5.3.39 / 3.2.18.RELEASE, Spring ORM
   3.2.18.RELEASE and Spring TX 5.3.39. See descriptor and diagnostic support below.
@@ -64,6 +64,10 @@ Using the 0.2.0 source CLI on JDK 17 and the API versions in the manifest,
 Commons Chain needs the Faces API. With only that API removed, verification
 still reports missing UIViewRoot, ExternalContext and FacesContext. The two
 standard servlet include attribute names are no longer inferred to be classes.
+
+The historical Servlet DTD proof allows a static Struts 1.2.9 transformation,
+but the [historical DTD regression](historical-servlet-dtd.md) pins its 21 real
+linkage failures and missing companion evidence.
 
 These are 53 **artifact-version observations**, not 53 distinct supported
 libraries. Pinned expected outcomes and changed-class counts guard against

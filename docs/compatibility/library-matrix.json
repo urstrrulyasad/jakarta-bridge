@@ -262,7 +262,7 @@
     {
       "coordinate": "struts:struts:1.2.9",
       "sha256": "012ea94d17a7de66651597195877ab9401a7db378783ba9f85b991b7e70571fe",
-      "expected": "blocked",
+      "expected": "linkage_fail",
       "changedClasses": 200
     },
     {
