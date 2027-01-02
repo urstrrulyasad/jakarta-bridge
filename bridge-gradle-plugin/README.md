@@ -75,3 +75,38 @@ verifies, refuses a missing-target class and refuses output overwrite. Set
 `GRADLE` to the desired Gradle executable when it isn't on PATH. The fixture
 runs offline and needs the core and its dependencies already in the specified
 Maven repository.
+
+## Optional dependency scan report
+
+After installing the **matching source build** of bridge-core, add the
+following to the consumer's build.gradle. Use a fresh destination in an
+existing private directory on a filesystem with hard-link support.
+
+~~~groovy
+jakartaBridge {
+    scanReport.set(layout.projectDirectory.file('bridge-scan.json'))
+    failOnLegacy.set(true)
+}
+~~~
+
+Run **jakartaBridgeScan**. Without scanReport the scan is log-only. If a
+report is requested, a completed UTF-8 JSON report is published without
+replacement before any strict-mode failure. Choose a new filename for each
+run. An existing file or link is never replaced.
+
+The report uses the same version 1 schema, actions, exact-content duplicate
+markers and detail limits as the [Maven scan](../README.md#dependency-report-source-build).
+Gradle's FileCollection includes local files without Maven coordinates.
+The scope is scanClasspath. The coordinate jar:001:utils.jar identifies the
+first JAR in resolved iteration order by ordinal and basename; it does not
+claim an artifact identity. Compare digests across runs. At most 256 JARs
+are scanned; non-JAR files are counted separately. Report fields can contain
+sensitive file and class names. No local parent directories are added.
+
+- failOnLegacy (default false) rejects MIGRATE and REVIEW.
+- failOnBlockers (default false) rejects REVIEW only.
+- Missing, symlinked or unreadable JARs produce INCOMPLETE and fail even
+  in advisory mode. If Gradle dependency resolution itself fails, the task
+  cannot inventory the file set. No complete report should be expected.
+
+The scan neither transforms archives nor verifies runtime compatibility.
