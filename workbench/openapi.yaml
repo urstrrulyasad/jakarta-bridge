@@ -1,0 +1,107 @@
+openapi: 3.1.0
+info: { title: JakartaBridge local workbench, version: 0.1.0 }
+servers: [{ url: 'http://127.0.0.1:3000/api/v1' }]
+security: [{ session: [] }]
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: jb_INSTANCE
+      description: Random cookie name per process, issued by POST /session. Use the browser cookie jar.
+  parameters:
+    csrf: { name: X-CSRF-Token, in: header, required: true, schema: {type: string} }
+    id: { name: id, in: path, required: true, schema: {type: string, format: uuid} }
+  schemas:
+    Session:
+      type: object
+      required: [role, csrf, jvmAvailable]
+      properties:
+        role: { type: string, enum: [operator, reader] }
+        csrf: { type: string }
+        jvmAvailable: { type: boolean }
+    Job:
+      type: object
+      required: [id, name, createdAt, status]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        createdAt: {type: string, format: date-time}
+        status: {type: string, enum: [running, complete, failed]}
+        report: {type: object, description: 'Scan or DECLARED_ONLY_UNVERIFIED manifest; linkagePassed is null.'}
+        error: {type: string}
+  responses:
+    Session:
+      description: Current role, anti-CSRF token and Java probe
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Session'}
+    Job:
+      description: Inspection state
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Job'}
+paths:
+  /health:
+    get:
+      security: []
+      responses: {'200': {description: Local service available}, '503': {description: Restart required}}
+  /session:
+    post:
+      security: []
+      description: All mutations require a matching local Origin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [token], properties: {token: {type: string}}}
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        '401': {description: Invalid token}
+        '429': {description: Try again later}
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/Session'}
+        '401': {description: No active session}
+    delete:
+      parameters: [{$ref: '#/components/parameters/csrf'}]
+      responses: {'204': {description: Signed out}}
+  /baseline:
+    get:
+      responses: {'200': {description: SHA-256 comparisons against eight checked-in sidecars}}
+  /jobs:
+    get:
+      responses: {'200': {description: Last 50 job summaries without report bodies}}
+    post:
+      parameters:
+        - {$ref: '#/components/parameters/csrf'}
+        - {name: name, in: query, required: true, schema: {type: string, maxLength: 144}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        '202': {$ref: '#/components/responses/Job'}
+        '403': {description: Operator and CSRF required}
+        '413': {description: File too large}
+        '429': {description: At capacity}
+  /jobs/{id}:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/Job'}
+        '404': {description: Unknown job}
+  /jobs/{id}/events:
+    parameters: [{$ref: '#/components/parameters/id'}]
+    get:
+      responses:
+        '200':
+          description: Current state and final job as server-sent JSON messages
+          content: {text/event-stream: {schema: {type: string}}}
+  /jobs/{id}/export/{format}:
+    parameters:
+      - {$ref: '#/components/parameters/id'}
+      - {name: format, in: path, required: true, schema: {type: string, enum: [html, json, csv, sarif]}}
+    get:
+      responses: {'200': {description: Attachment}, '409': {description: No completed report}}
